@@ -1,9 +1,9 @@
 {
   "schema": 3,
-  "tinkerglass": ">=0.3.0-0 <0.4.0",
+  "sdk": "^1.0.0",
   "id": "sounds",
   "name": "Button sounds",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "summary": "Choose how the goggles' buttons sound and how loud: soft clicks, chimes, bubbles, wood or a quiet tick.",
   "description": "Replaces the navigation clicks (move, select, back) and the connected chime with designed buzzer patterns. Warnings, recording and every other sound stay stock, also with Off, so a low battery is never silent. A volume slider makes the button sounds quieter or up to about twice as loud. A new choice or volume applies at once and plays once as a preview.",
   "authors": [{ "name": "Zuim", "github": "https://github.com/zuim" }],
