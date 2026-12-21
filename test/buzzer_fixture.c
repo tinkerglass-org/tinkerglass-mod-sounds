@@ -16,6 +16,7 @@ int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms)
 #include <assert.h>
 #include <unistd.h>
 int note_fd;
+int pause_fd = -1;
 void *_ZN13BuzzerManager11getInstanceEv(void) {
 #ifdef NULL_MANAGER
     return NULL;
@@ -26,7 +27,12 @@ void *_ZN13BuzzerManager11getInstanceEv(void) {
 int _ZN13BuzzerManager8playBackEiii(void *self, int hz, int duty, int ms) {
     assert(self == &note_fd);
     int note[] = { hz, duty, ms };
+    int gate = __atomic_exchange_n(&pause_fd, -1, __ATOMIC_ACQ_REL);
     assert(write(note_fd, note, sizeof note) == sizeof note);
+    if (gate >= 0) {
+        char resume;
+        assert(read(gate, &resume, 1) == 1);
+    }
     return 0;
 }
 #endif

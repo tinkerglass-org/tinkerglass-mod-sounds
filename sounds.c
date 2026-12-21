@@ -61,11 +61,21 @@ static play_back_fn g_play_back;     /* BuzzerManager::playBack(int, int, int) *
  * instead of queueing them) */
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv;
+#ifdef TG_FLAT
+static int g_cancel_current;         /* stays set across a quick unmute until the next dequeue */
+#endif
 static const snd_pattern *g_pending;
 static int g_pending_stock;          /* preview of Original: one stock click */
 
 static void request(const snd_pattern *p, int stock) {
     pthread_mutex_lock(&g_mu);
+#ifdef TG_FLAT
+    if (!p && !stock) __atomic_store_n(&g_cancel_current, 1, __ATOMIC_RELEASE);
+    if (__atomic_load_n(&g_choice, __ATOMIC_RELAXED) == SND_OFF) {
+        p = NULL;
+        stock = 0;
+    }
+#endif
     g_pending = p;
     g_pending_stock = stock;
     pthread_cond_signal(&g_cv);
@@ -127,6 +137,10 @@ static void play(const snd_pattern *p) {
     }
     int vol = __atomic_load_n(&g_volume, __ATOMIC_RELAXED);
     for (int i = 0; i < p->count; i++) {
+#ifdef TG_FLAT
+        /* A note already in the player must finish on its own. */
+        if (__atomic_load_n(&g_cancel_current, __ATOMIC_ACQUIRE)) return;
+#endif
         const snd_note *n = &p->n[i];
         if (n->duty) g_play_back(mgr, n->hz, snd_duty(n->duty, vol), n->ms);   /* blocks for the note */
         else usleep((useconds_t)n->ms * 1000);
@@ -157,7 +171,12 @@ static int read_all(void) {
 /* Play the current choice once at the current volume (after a change). */
 static void preview(void) {
     int c = __atomic_load_n(&g_choice, __ATOMIC_RELAXED);
-    if (c == SND_OFF) return;
+    if (c == SND_OFF) {
+#ifdef TG_FLAT
+        request(NULL, 0);
+#endif
+        return;
+    }
     if (c == SND_ORIGINAL && __atomic_load_n(&g_volume, __ATOMIC_RELAXED) == 100) request(NULL, 1);   /* DJI's own */
     else request(&snd_set_of(c)->p[SND_SELECT], 0);
 }
@@ -171,6 +190,9 @@ static void *worker(void *arg) {
         int stock = g_pending_stock;
         g_pending = NULL;
         g_pending_stock = 0;
+#ifdef TG_FLAT
+        __atomic_store_n(&g_cancel_current, 0, __ATOMIC_RELAXED);
+#endif
         pthread_mutex_unlock(&g_mu);
 
         if (p) play(p);
