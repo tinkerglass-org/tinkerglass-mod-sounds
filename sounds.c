@@ -246,6 +246,10 @@ static void *worker(void *arg) {
         pthread_mutex_unlock(&g_mu);
 
         if (p) play(p);
+#ifdef TG_FLAT
+        /* A failed manager disables custom playback, including work queued during lookup. */
+        if (!__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) return NULL;
+#endif
         if (stock) buzzer_play(0, PREVIEW_WAV, false, 0);   /* g_choice is Original: goes to DJI */
     }
     return NULL;

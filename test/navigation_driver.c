@@ -16,6 +16,11 @@ typedef int (*ui_sound_player)(unsigned int, const char *, bool, unsigned int);
 #endif
 
 static ui_sound_player buzzer_play;
+#ifdef TG_FLAT
+static void queue_click(void) {
+    assert(buzzer_play(7, "4-Back.wav", false, 0) == 1);
+}
+#endif
 static int warned, ready;
 static int mute;
 static int config(const char *mod, const char *key, char *out, int len) {
@@ -139,9 +144,15 @@ int main(int argc, char **argv) {
     assert(note(NULL, 440, 25, 80) == 43);
 #else
     if (mode == 2) {
+        void (**queue)(void) = dlsym(lib, "queue_click");
+        int *attempts = dlsym(lib, "attempts");
+        assert(queue && attempts);
+        *queue = queue_click;
         assert(buzzer_play(7, "4-Back.wav", false, 0) == 1);
         for (int i = 0; i < 1000 && !__atomic_load_n(&warned, __ATOMIC_ACQUIRE); i++) usleep(1000);
         assert(__atomic_load_n(&warned, __ATOMIC_ACQUIRE));
+        usleep(50000);
+        assert(__atomic_load_n(attempts, __ATOMIC_RELAXED) == 1);
     }
     if (mode != 1) {
         assert(buzzer_play(7, "4-Back.wav", false, 0) == 47);
