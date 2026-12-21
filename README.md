@@ -1,5 +1,19 @@
 # Sounds (`sounds`)
 
+## N3 development status
+
+The N3 build limits replacements to navigation clicks. It leaves the connection
+chime and repeated sounds with the stock player, ignores saved global mute and
+volume settings for alerts, and omits the per-note volume hook. If the buzzer
+manager returns null, the triggering click may be silent. Subsequent requests
+go to the stock player until the next session.
+
+Host tests simulate playback and missing player functions. Physical playback
+and alert behavior remain unverified. The release manifest still targets
+Goggles 3 only.
+
+## Goggles 3
+
 Choose how the goggles' button clicks sound and how loud the buzzer is: More → tinkerglass →
 Mods → Sounds. Settings: **Melody / Mute**, **Buzzer volume** and **Apply to all sounds**.
 

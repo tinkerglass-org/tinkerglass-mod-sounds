@@ -2,6 +2,9 @@
 #include <string.h>
 
 int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count) {
+    if (!strcmp(wav, "4-Back.wav")) return count ? 46 : 47;
+    if (!strcmp(wav, "13-Connected.wav") && !count) return 44;
+    if (!strcmp(wav, "warning.wav") && !count) return 45;
     return id == 7 && !strcmp(wav, "warning.wav") && sync && count == 3 ? 42 : -1;
 }
 
@@ -10,9 +13,20 @@ int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms)
 }
 
 #ifndef NO_MANAGER
-void *_ZN13BuzzerManager11getInstanceEv(void) { return NULL; }
+#include <assert.h>
+#include <unistd.h>
+int note_fd;
+void *_ZN13BuzzerManager11getInstanceEv(void) {
+#ifdef NULL_MANAGER
+    return NULL;
+#else
+    return &note_fd;
+#endif
+}
 int _ZN13BuzzerManager8playBackEiii(void *self, int hz, int duty, int ms) {
-    (void)self; (void)hz; (void)duty; (void)ms;
+    assert(self == &note_fd);
+    int note[] = { hz, duty, ms };
+    assert(write(note_fd, note, sizeof note) == sizeof note);
     return 0;
 }
 #endif

@@ -50,7 +50,9 @@ static int g_choice = SND_ORIGINAL;
 static int g_volume = SND_VOL_DEFAULT;
 static int g_all = 1;                /* volume and Off apply to every buzzer sound */
 static buzzer_play_fn g_real_play;
+#ifndef TG_FLAT
 static gs_playback_fn g_real_note;   /* the real gs_buzzer_playback */
+#endif
 static pthread_t g_worker;           /* our thread: its notes are scaled already */
 static get_instance_fn g_instance;   /* BuzzerManager::getInstance() */
 static play_back_fn g_play_back;     /* BuzzerManager::playBack(int, int, int) */
@@ -91,6 +93,8 @@ int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count)
     return real ? real(id, wav, sync, count) : 0;
 }
 
+/* The N3 trial must never intercept individual notes of stock alerts. */
+#ifndef TG_FLAT
 /* Exported: every buzzer note, DJI's and ours, goes through here. */
 __attribute__((visibility("default")))
 int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms) {
@@ -110,10 +114,17 @@ int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms)
     }
     return real ? real(buzzer, hz, duty, ms) : -1;
 }
+#endif
 
 static void play(const snd_pattern *p) {
     void *mgr = g_instance();
-    if (!mgr) return;
+    if (!mgr) {
+#ifdef TG_FLAT
+        __atomic_store_n(&g_active, 0, __ATOMIC_RELEASE);
+        TG_LOG(H, TG_WARN, "buzzer manager unavailable; subsequent clicks stay stock");
+#endif
+        return;
+    }
     int vol = __atomic_load_n(&g_volume, __ATOMIC_RELAXED);
     for (int i = 0; i < p->count; i++) {
         const snd_note *n = &p->n[i];
@@ -135,8 +146,12 @@ static int read_volume(void) {
 }
 
 static int read_all(void) {
+#ifdef TG_FLAT
+    return 0;
+#else
     char v[8];
     return H->cfg_get(NULL, "all", v, sizeof v) <= 0 || strcmp(v, "0") != 0;   /* unset: on */
+#endif
 }
 
 /* Play the current choice once at the current volume (after a change). */
