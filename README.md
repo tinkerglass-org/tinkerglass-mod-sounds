@@ -49,6 +49,8 @@ Experimental until it has been checked on the goggles ([docs/safety.md](https://
 Run `node preview/build.mjs` from this checkout with Node 24 and a C compiler
 available as `cc`. Open `out/preview/index.html` in a browser. Select a melody
 and press Move, Select or Back. Start with low speaker volume.
+Enable **Match Tinkerglass console keys** to hear the Select pattern for
+all three actions, as requested by the current Tinkerglass console.
 
 The generator uses the N3 navigation rules in `patterns.h` at each volume step.
 The page synthesizes the fundamental frequency of each note with a short decay.

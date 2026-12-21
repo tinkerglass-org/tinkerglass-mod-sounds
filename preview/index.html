@@ -12,7 +12,7 @@ button{color:inherit;background:#253539;cursor:pointer;border:1px solid #425457;
 button:hover{border-color:#65dfce}button[aria-pressed=true]{color:#102322;background:#65dfce}
 button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #choices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}
-label{display:flex;justify-content:space-between}input{width:100%;margin:16px 0 26px;accent-color:#65dfce}
+label{display:flex;justify-content:space-between}input[type=range]{width:100%;margin:16px 0 26px;accent-color:#65dfce}
 #actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#actions button{padding:18px 4px;font-weight:650}
 #actions button:active{background:#356e66}footer,#status{font-size:14px}#status{margin:14px 0 0;min-height:22px}
 </style>
@@ -24,6 +24,7 @@ label{display:flex;justify-content:space-between}input{width:100%;margin:16px 0 
 <strong>Melody</strong><div id="choices" role="group" aria-label="Melody"></div>
 <label for="volume">Click volume <output id="level" for="volume"></output></label>
 <input id="volume" type="range">
+<label style="justify-content:start;gap:8px;margin-bottom:12px"><input type="checkbox" id="console"> Match Tinkerglass console keys</label>
 <div id="actions"><button>Move</button><button>Select</button><button>Back</button></div>
 <p id="status" role="status">Ready to preview</p>
 </section>
@@ -54,11 +55,19 @@ data.sound.options.forEach((name,i) => {
   b.onclick = () => { choice=i; update(); };
   byId("choices").append(b);
 });
+byId("console").onchange = () => {
+  update();
+  if (!slider.disabled && byId("console").checked) statusLine.textContent = "Every console key plays Select.";
+};
 slider.oninput = update;
 update();
 async function play(index, label) {
   stop();
   const current = ticket;
+  if (byId("console").checked) {
+    index = 1;
+    label = "Console " + label + " → Select";
+  }
   const pattern = data.notes[choice][(Number(slider.value)-min)/step][index];
   if (!pattern.length) { statusLine.textContent="Navigation muted"; return; }
   audio ??= new AudioContext();

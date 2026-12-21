@@ -2,6 +2,9 @@
 #include <assert.h>
 #include <poll.h>
 #include "../sounds.c"
+#include "ui_internal.h"
+#include "uisound.h"
+#include "tgc.h"
 
 static int mute;
 static int config(const char *mod, const char *key, char *out, int len) {
@@ -47,6 +50,38 @@ static void check_choices(void) {
     }
 }
 
+static void check_console(int notes) {
+    char path[TGC_PATH_MAX];
+    const char *root = getenv("TG_ROOT");
+    assert(root && *root);
+    tgc_join(path, sizeof path, TG_PATH_RUN, TG_FILE_UI_SOUND_SOCKET);
+    assert(!strncmp(path, root, strlen(root)) && path[strlen(root)] == '/');
+    char *slash = strrchr(path, '/');
+    assert(slash);
+    *slash = 0;
+    assert(tgc_mkdirs(path, 0700) == 0);
+    *slash = '/';
+    int fd = ui_sound_open(path);
+    assert(fd >= 0);
+    tg_ui ui = { .sound_fd = -1 };
+    tg_ui_key_sounds(&ui);
+    /* The console sends Select for every key, including moves and Back. */
+    for (int key = TG_UI_UP; key <= TG_UI_BACK; key++) {
+        tg_ui_key_sound(&ui, key);
+        assert(!ui.sound_warned);
+        assert(ui_sound_poll(fd, buzzer_play) == 0);
+        for (size_t j = 0; j < sizeof wood_select / sizeof *wood_select; j++) {
+            int got[3];
+            assert(read(notes, got, sizeof got) == sizeof got);
+            assert(got[0] == wood_select[j].hz && got[1] == snd_duty(wood_select[j].duty, 50));
+            assert(got[2] == wood_select[j].ms);
+        }
+    }
+    close(ui.sound_fd);
+    close(fd);
+    assert(unlink(path) == 0);
+}
+
 int main(int argc, char **argv) {
     check_choices();
     assert(argc == 3);
@@ -75,6 +110,7 @@ int main(int argc, char **argv) {
     int *sink = dlsym(lib, "note_fd");
     assert(sink);
     *sink = fds[1];
+    check_console(fds[0]);
     const char *names[] = {"15-MoveFocus.wav", "2-ButtonAndSelectBox.wav", "4-Back.wav"};
     const snd_note *patterns[] = {wood_move, wood_select, wood_back};
     for (int k = 0; k < 3; k++) {
