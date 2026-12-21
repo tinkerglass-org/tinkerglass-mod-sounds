@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N3 Sounds · Local preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101719;color:#ecf6f5;font:16px/1.5 system-ui,sans-serif}
+main{width:min(740px,92%);margin:7vh auto}small,output{color:#65dfce;font-weight:650}
+h1{font-size:clamp(30px,5vw,44px);letter-spacing:-.04em;margin:.2em 0}
+p,footer{color:#adc0c3}section{border:1px solid #334448;background:#192427;padding:clamp(15px,4vw,30px);border-radius:20px;margin:26px 0}
+button{color:inherit;background:#253539;cursor:pointer;border:1px solid #425457;border-radius:12px;padding:12px 15px;font:inherit}
+button:hover{border-color:#65dfce}button[aria-pressed=true]{color:#102322;background:#65dfce}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#choices{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 24px}
+label{display:flex;justify-content:space-between}input{width:100%;margin:16px 0 26px;accent-color:#65dfce}
+#actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#actions button{padding:18px 4px;font-weight:650}
+#actions button:active{background:#356e66}footer,#status{font-size:14px}#status{margin:14px 0 0;min-height:22px}
+</style>
+<main>
+<small>TINKERGLASS &nbsp; / &nbsp; N3 &nbsp; / &nbsp; LOCAL PREVIEW</small>
+<h1>Navigation sounds</h1>
+<p>Choose a melody, then play a button action. Start with low speaker volume.</p>
+<section>
+<strong>Melody</strong><div id="choices" role="group" aria-label="Melody"></div>
+<label for="volume">Click volume <output id="level" for="volume"></output></label>
+<input id="volume" type="range">
+<div id="actions"><button>Move</button><button>Select</button><button>Back</button></div>
+<p id="status" role="status">Ready to preview</p>
+</section>
+<footer>Audio plays on this computer only. The pitch and timing come from the Sounds mod. Your speakers approximate the buzzer. This page has no USB connection and changes no settings on the goggles.</footer>
+</main>
+<script>
+const data = /*DATA*/;
+const byId = id => document.getElementById(id);
+const slider = byId("volume"), statusLine = byId("status");
+const {min,max,step} = data.volume;
+Object.assign(slider, { min, max, step, value:data.volume.default });
+let choice = data.sound.options.indexOf(data.sound.default), audio, bus, ticket = 0;
+function stop() {
+  ticket++;
+  if (bus) bus.disconnect();
+  bus = null;
+}
+function update() {
+  stop();
+  byId("level").textContent = slider.value + "%";
+  [...byId("choices").children].forEach((b,i) => b.setAttribute("aria-pressed", i === choice));
+  slider.disabled = data.sound.options[choice] === "Off";
+  statusLine.textContent = slider.disabled ? "Navigation muted" : "Ready to preview";
+}
+data.sound.options.forEach((name,i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { choice=i; update(); };
+  byId("choices").append(b);
+});
+slider.oninput = update;
+update();
+async function play(index, label) {
+  stop();
+  const current = ticket;
+  const pattern = data.notes[choice][(Number(slider.value)-min)/step][index];
+  if (!pattern.length) { statusLine.textContent="Navigation muted"; return; }
+  audio ??= new AudioContext();
+  await audio.resume();
+  if (ticket !== current) return;
+  bus = audio.createGain();
+  bus.connect(audio.destination);
+  let t = audio.currentTime + 0.01;
+  for (const [hz,duty,ms] of pattern) {
+    const end = t + ms/1000;
+    if (duty) {
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0,t);
+      gain.gain.linearRampToValueAtTime(0.10*Math.sin(Math.PI*duty/100),t+0.001);
+      gain.gain.linearRampToValueAtTime(0,end);
+      osc.connect(gain).connect(bus);
+      osc.start(t);
+      osc.stop(end);
+    }
+    t = end + (duty ? 0.006 : 0);
+  }
+  statusLine.textContent = [data.sound.options[choice], label, pattern.filter(n=>n[1]).map(n=>n[0]).join(" → ")+" Hz"].join(" · ");
+}
+[...byId("actions").children].forEach((b,i) => b.onclick = () => play(i,b.textContent).catch(() => {
+  statusLine.textContent="Playback unavailable. Check your browser audio settings.";
+}));
+</script>
+</html>

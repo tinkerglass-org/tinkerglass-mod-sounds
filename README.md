@@ -43,3 +43,14 @@ duty of DJI's notes there (or sleeps through them for Off). Details and the opti
 [docs/architecture.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/architecture.md#sounds).
 
 Experimental until it has been checked on the goggles ([docs/safety.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/safety.md)).
+
+## Preview on a computer
+
+Run `node preview/build.mjs` from this checkout with Node 24 and a C compiler
+available as `cc`. Open `out/preview/index.html` in a browser. Select a melody
+and press Move, Select or Back. Start with low speaker volume.
+
+The generator uses the N3 navigation rules in `patterns.h` at each volume step.
+The page synthesizes the fundamental frequency of each note with a short decay.
+It works offline, has no USB access and cannot measure buzzer loudness or verify
+hardware playback.
