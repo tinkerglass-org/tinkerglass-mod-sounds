@@ -29,3 +29,18 @@ duty of DJI's notes there (or sleeps through them for Off). Details and the opti
 [docs/architecture.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/architecture.md#sounds).
 
 Experimental until it has been checked on the goggles ([docs/safety.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/safety.md)).
+
+## Goggles N3 development
+
+The N3 build customizes Move, Select and Back only. Connection sounds and alerts
+stay with the stock player even when Off is selected. Apply to all sounds has no
+effect on N3. The manifest still lists Goggles 3 only, pending the
+[hardware checks](docs/safety.md).
+
+With this checkout in `mods-external/sounds` under Tinkerglass core 63d0d18d,
+run from the core root on Linux with Node 24, a C compiler and the Android NDK.
+
+```sh
+pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/*.test.ts
+pnpm tg dev build --platform=zv300 --only=sounds --out=out/n3
+```
