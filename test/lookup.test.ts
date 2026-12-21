@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { resolve } from "node:path";
-import { hostC } from "../../../host/testing.ts";
+import { linuxC } from "../../../host/testing.ts";
 import { tmpDir } from "../../../host/leftovers.ts";
 
-hostC.test("local buzzer library forwards warnings with and without BuzzerManager", () => {
+linuxC.test("local buzzer library forwards warnings with and without BuzzerManager", () => {
   const dir = tmpDir("sounds-lookup-");
   const sdk = resolve(import.meta.dirname, "../../../device/sdk");
   const cc = (...args: string[]) => execFileSync("cc", ["-std=gnu11", "-Wall", "-Wextra", "-Werror", ...args],
