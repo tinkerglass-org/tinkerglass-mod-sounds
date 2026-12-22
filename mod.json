@@ -5,7 +5,7 @@
   "name": "Sounds",
   "version": "1.3.1",
   "summary": "Choose how the goggles' button clicks sound (soft clicks, chimes, bubbles, wood or a quiet tick) and how loud the buzzer is.",
-  "description": "Replaces the navigation clicks (move, select, back) and the connected chime with designed buzzer patterns. Warnings, recording and every other sound keep their stock pattern. A volume slider makes the sounds quieter or up to about twice as loud; with Apply to all sounds on (the default) the volume and Off cover every buzzer sound, warnings included. Turn it off to keep warnings at the stock volume and never silent. A new choice or volume applies at once and plays once as a preview.",
+  "description": "Customize Move, Select and Back. Changes play a preview. On Goggles 3 the melody also changes the connection chime. Apply to all sounds is on by default on Goggles 3 and lets volume and Off affect warnings too. The experimental N3 build keeps connection sounds and warnings at stock volume.",
   "authors": [
     {
       "name": "Zuim"
@@ -46,7 +46,7 @@
         "Off"
       ],
       "live": true,
-      "help": "The melody of the move, select and back clicks and the connected chime. Off mutes them, and with Apply to all sounds on every other sound too, warnings included."
+      "help": "Choose the Move, Select and Back sounds. Off mutes these clicks. On Goggles 3 the melody also changes the connection chime."
     },
     "volume": {
       "type": "int",
@@ -57,14 +57,14 @@
       "step": 10,
       "unit": "%",
       "live": true,
-      "help": "Loudness of the button clicks, and with Apply to all sounds on of every buzzer sound (100 % = as designed; Original at 100 % is exactly stock)."
+      "help": "Adjust navigation clicks. Original at 100% uses stock playback. On Goggles 3, Apply to all sounds extends volume changes to warnings too."
     },
     "all": {
       "type": "bool",
-      "label": "Apply to all sounds",
+      "label": "Apply to all sounds (G3 only)",
       "default": true,
       "live": true,
-      "help": "On: the volume and Mute (Off) also cover warnings, recording and every other buzzer sound. Off: those keep the stock volume and always sound."
+      "help": "On Goggles 3, enabling this lets Off silence warnings and recording sounds too. On N3 those sounds always use stock playback."
     }
   },
   "links": {
