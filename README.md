@@ -44,3 +44,15 @@ run from the core root on Linux with Node 24, a C compiler and the Android NDK.
 pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/*.test.ts
 pnpm tg dev build --platform=zv300 --only=sounds --out=out/n3
 ```
+
+For an optional AArch64 Linux run, put `aarch64-linux-gnu-gcc` and
+`qemu-aarch64` on PATH. Set `SOUNDS_ARM_SYSROOT` to the absolute root of
+a Debian-style cross toolchain containing `usr/aarch64-linux-gnu/lib`.
+For system packages this root is usually `/`. From the core root run
+
+```sh
+SOUNDS_ARM_SYSROOT=/ pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/lookup.test.ts
+```
+
+This runs the driver, mod and simulated player as ARM64 Linux binaries.
+Android library loading and physical buzzer behavior still need device checks.

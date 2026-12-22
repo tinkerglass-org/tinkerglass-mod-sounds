@@ -5,13 +5,17 @@ import { resolve } from "node:path";
 import { linuxC } from "../../../host/testing.ts";
 import { tmpDir } from "../../../host/leftovers.ts";
 
+const sysroot = process.env.SOUNDS_ARM_SYSROOT;
+const compiler = sysroot ? "aarch64-linux-gnu-gcc" : "cc";
+const target = sysroot ? ["--sysroot=" + sysroot, "-static-libgcc"] : [];
+
 for (const flat of [false, true]) {
   const name = flat ? "N3 navigation, mute and stock alert forwarding" : "G3 stock alert forwarding";
   linuxC.test(name, () => {
     const dir = tmpDir("sounds-lookup-");
     const device = resolve(import.meta.dirname, "../../../device");
     const sdk = resolve(device, "sdk"), ui = resolve(device, "lib/ui"), common = resolve(device, "runtime/common");
-    const cc = (...args: string[]) => execFileSync("cc", ["-std=gnu11", "-Wall", "-Wextra", "-Werror",
+    const cc = (...args: string[]) => execFileSync(compiler, [...target, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
       "-D_GNU_SOURCE", "-DTG_HOST", ...(flat ? ["-DTG_FLAT=1"] : []), "-I", sdk, ...args],
       { cwd: import.meta.dirname });
     try {
@@ -19,7 +23,7 @@ for (const flat of [false, true]) {
       cc("-shared", "-fPIC", "-fvisibility=hidden", "../sounds.c", "-o", mod, "-ldl", "-pthread", "-lm");
       const extra: string[] = [];
       if (flat) {
-        execFileSync("cc", ["-std=gnu11", "-DTG_HOST", "-ffunction-sections", "-I", sdk,
+        execFileSync(compiler, [...target, "-std=gnu11", "-DTG_HOST", "-ffunction-sections", "-I", sdk,
           "-c", resolve(common, "tgc.c"), "-o", dir + "/tgc.o"], { stdio: "pipe" });
         extra.push("-ffunction-sections", "-Wl,--gc-sections", resolve(ui, "ui.c"), dir + "/tgc.o");
       }
@@ -33,10 +37,15 @@ for (const flat of [false, true]) {
         cc("-shared", "-fPIC", ...flags, "buzzer_fixture.c", "-o", fixture);
         const args = [mod, fixture, String(mode)];
         const env = { ...process.env, TG_ROOT: dir };
-        execFileSync(dir + "/lookup", args, { timeout: 5000, env });
+        const run = (...options: string[]) => {
+          const driver = dir + "/lookup";
+          const prefix = sysroot ? ["-L", resolve(sysroot, "usr/aarch64-linux-gnu"), driver] : [];
+          execFileSync(sysroot ? "qemu-aarch64" : driver, [...prefix, ...args, ...options], { timeout: 5000, env });
+        };
+        run();
         if (flat && mode === 1)
-          execFileSync(dir + "/lookup", [...args, "quick"], { timeout: 5000, env });
-        if (flat) execFileSync(dir + "/lookup", [...args, "late"], { timeout: 5000, env });
+          run("quick");
+        if (flat) run("late");
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
