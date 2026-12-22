@@ -24,6 +24,7 @@
  * the new choice or volume once as a preview, so no UI reload is needed.
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+#include <dlfcn.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -32,7 +33,10 @@
 #include <unistd.h>
 
 #include "tg.h"
+/* The N3 UI loads libraries locally. The G3 release SDK predates tg_sym.h. */
+#ifdef TG_FLAT
 #include "tg_sym.h"
+#endif
 #include "patterns.h"
 
 TG_MOD("sounds");
@@ -62,6 +66,7 @@ static play_back_fn g_play_back;     /* BuzzerManager::playBack(int, int, int) *
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv;
 #ifdef TG_FLAT
+static int g_waiting;
 static int g_cancel_current;         /* stays set across a quick unmute until the next dequeue */
 #endif
 static const snd_pattern *g_pending;
@@ -97,8 +102,20 @@ int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count)
     }
     buzzer_play_fn real = __atomic_load_n(&g_real_play, __ATOMIC_RELAXED);
     if (!real) {
+#ifdef TG_FLAT
         real = (buzzer_play_fn)tg_sym_next("buzzer_play", (const void *)buzzer_play);
+        if (real) {
+            __atomic_store_n(&g_real_play, real, __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&g_waiting, __ATOMIC_SEQ_CST)) {
+                pthread_mutex_lock(&g_mu);
+                pthread_cond_signal(&g_cv);
+                pthread_mutex_unlock(&g_mu);
+            }
+        }
+#else
+        real = (buzzer_play_fn)dlsym(RTLD_NEXT, "buzzer_play");
         __atomic_store_n(&g_real_play, real, __ATOMIC_RELAXED);
+#endif
     }
     return real ? real(id, wav, sync, count) : 0;
 }
@@ -119,7 +136,7 @@ int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms)
     }
     gs_playback_fn real = __atomic_load_n(&g_real_note, __ATOMIC_RELAXED);
     if (!real) {
-        real = (gs_playback_fn)tg_sym_next("gs_buzzer_playback", (const void *)gs_buzzer_playback);
+        real = (gs_playback_fn)dlsym(RTLD_NEXT, "gs_buzzer_playback");
         __atomic_store_n(&g_real_note, real, __ATOMIC_RELAXED);
     }
     return real ? real(buzzer, hz, duty, ms) : -1;
@@ -181,8 +198,41 @@ static void preview(void) {
     else request(&snd_set_of(c)->p[SND_SELECT], 0);
 }
 
+#ifdef TG_FLAT
+static int resolve_player(void) {
+    /* C++ members of DJI's BuzzerManager (libapp_util.so), by their mangled names */
+    g_instance = (get_instance_fn)tg_sym("_ZN13BuzzerManager11getInstanceEv");
+    g_play_back = (play_back_fn)tg_sym("_ZN13BuzzerManager8playBackEiii");
+    return g_instance && g_play_back;
+}
+
+static void activate(void) {
+    __atomic_store_n(&g_active, 1, __ATOMIC_RELEASE);
+    TG_LOG(H, TG_INFO, "sound set: %s, volume %d %%, all sounds %s",
+           snd_choice_name(__atomic_load_n(&g_choice, __ATOMIC_RELAXED)),
+           __atomic_load_n(&g_volume, __ATOMIC_RELAXED),
+           __atomic_load_n(&g_all, __ATOMIC_RELAXED) ? "on" : "off");
+}
+
+#endif
+
 static void *worker(void *arg) {
     (void)arg;
+#ifdef TG_FLAT
+    if (__atomic_load_n(&g_waiting, __ATOMIC_SEQ_CST)) {
+        pthread_mutex_lock(&g_mu);
+        while (!__atomic_load_n(&g_real_play, __ATOMIC_SEQ_CST)) pthread_cond_wait(&g_cv, &g_mu);
+        pthread_mutex_unlock(&g_mu);
+        __atomic_store_n(&g_waiting, 0, __ATOMIC_RELEASE);
+        if (!resolve_player()) {
+            TG_LOG(H, TG_WARN, "DJI's buzzer API not found; all sounds stay stock");
+            return NULL;
+        }
+        g_choice = read_choice();
+        g_volume = read_volume();
+        activate();
+    }
+#endif
     for (;;) {
         pthread_mutex_lock(&g_mu);
         while (!g_pending && !g_pending_stock) pthread_cond_wait(&g_cv, &g_mu);
@@ -196,6 +246,10 @@ static void *worker(void *arg) {
         pthread_mutex_unlock(&g_mu);
 
         if (p) play(p);
+#ifdef TG_FLAT
+        /* A failed manager disables custom playback, including work queued during lookup. */
+        if (!__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) return NULL;
+#endif
         if (stock) buzzer_play(0, PREVIEW_WAV, false, 0);   /* g_choice is Original: goes to DJI */
     }
     return NULL;
@@ -223,12 +277,18 @@ int tg_mod_init(const tg_host *host) {
     g_volume = read_volume();
     g_all = read_all();
 
+#ifdef TG_FLAT
+    /* Wait for the stock forwarding path before handling any navigation requests. */
+    int late = !tg_sym_next("buzzer_play", (const void *)buzzer_play);
+    if (!late && !resolve_player()) {
+#else
     /* C++ members of DJI's BuzzerManager (libapp_util.so), by their mangled names */
-    g_instance = (get_instance_fn)tg_sym("_ZN13BuzzerManager11getInstanceEv");
-    g_play_back = (play_back_fn)tg_sym("_ZN13BuzzerManager8playBackEiii");
+    g_instance = (get_instance_fn)dlsym(RTLD_DEFAULT, "_ZN13BuzzerManager11getInstanceEv");
+    g_play_back = (play_back_fn)dlsym(RTLD_DEFAULT, "_ZN13BuzzerManager8playBackEiii");
     if (!g_instance || !g_play_back) {
+#endif
         TG_LOG(H, TG_WARN, "DJI's buzzer API not found; all sounds stay stock");
-        return 0;   /* harmless: stock sounds, not a failed start */
+        return 0;
     }
 
     pthread_condattr_t ca;
@@ -239,12 +299,25 @@ int tg_mod_init(const tg_host *host) {
     pthread_attr_t a;
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+#ifdef TG_FLAT
+    __atomic_store_n(&g_waiting, late, __ATOMIC_SEQ_CST);
+#endif
     int r = pthread_create(&g_worker, &a, worker, NULL);
     pthread_attr_destroy(&a);
-    if (r != 0) { TG_LOG(H, TG_ERROR, "no sound thread; all sounds stay stock"); return 0; }
+    if (r != 0) {
+#ifdef TG_FLAT
+        __atomic_store_n(&g_waiting, 0, __ATOMIC_RELEASE);
+#endif
+        TG_LOG(H, TG_ERROR, "no sound thread; all sounds stay stock");
+        return 0;
+    }
 
+#ifdef TG_FLAT
+    if (!late) activate();
+#else
     __atomic_store_n(&g_active, 1, __ATOMIC_RELEASE);
     TG_LOG(H, TG_INFO, "sound set: %s, volume %d %%, all sounds %s", snd_choice_name(g_choice), g_volume,
            g_all ? "on" : "off");
+#endif
     return 0;
 }

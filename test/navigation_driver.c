@@ -1,14 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include <assert.h>
 #include <poll.h>
-#include "../sounds.c"
+#include <dlfcn.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include "tg.h"
+#include "../patterns.h"
+#include <stdbool.h>
+#ifdef TG_FLAT
 #include "ui_internal.h"
 #include "uisound.h"
 #include "tgc.h"
+#else
+typedef int (*ui_sound_player)(unsigned int, const char *, bool, unsigned int);
+#endif
 
+static ui_sound_player buzzer_play;
+#ifdef TG_FLAT
+static void queue_click(void) {
+    assert(buzzer_play(7, "4-Back.wav", false, 0) == 1);
+}
+#endif
+static int warned, ready;
 static int mute;
 static int config(const char *mod, const char *key, char *out, int len) {
     (void)mod; (void)len;
+#ifndef TG_FLAT
+    if (!strcmp(key, "all")) { strcpy(out, "0"); return 1; }
+#endif
     if (!mute) return 0;
     if (!strcmp(key, "sound")) { strcpy(out, "Off"); return 3; }
     if (strcmp(key, "all")) return 0;
@@ -17,16 +36,21 @@ static int config(const char *mod, const char *key, char *out, int len) {
 }
 
 static void logger(char level, const char *component, const char *fmt, ...) {
-    (void)level; (void)component; (void)fmt;
+    (void)component; (void)fmt;
+    if (level == TG_INFO && strstr(fmt, "sound set:")) __atomic_store_n(&ready, 1, __ATOMIC_RELEASE);
+    if (level == TG_WARN) __atomic_store_n(&warned, 1, __ATOMIC_RELEASE);
 }
 
 static void check_stock(void) {
+#ifdef TG_FLAT
     assert(buzzer_play(7, "13-Connected.wav", true, 0) == 44);
+#endif
     assert(buzzer_play(7, "warning.wav", true, 0) == 45);
     assert(buzzer_play(7, "warning.wav", true, 3) == 42);
     assert(buzzer_play(7, "4-Back.wav", true, 3) == 46);
 }
 
+#ifdef TG_FLAT
 static void check_choices(void) {
     for (int c = SND_ORIGINAL; c <= SND_OFF; c++) {
         for (int v = SND_VOL_MIN; v <= SND_VOL_MAX; v += 10) {
@@ -82,23 +106,53 @@ static void check_console(int notes) {
     assert(unlink(path) == 0);
 }
 
+#endif
+
 int main(int argc, char **argv) {
-    check_choices();
-    assert(argc == 3);
-    assert(buzzer_play(7, "warning.wav", true, 0) == 0);
-    void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
-    assert(lib);
-    assert(!dlsym(RTLD_DEFAULT, "_ZN13BuzzerManager11getInstanceEv"));
-    check_stock();
+    assert(argc == 4 || argc == 5);
+    int mode = atoi(argv[3]);
+    void *mod = dlopen(argv[1], RTLD_NOW | RTLD_GLOBAL);
+    assert(mod);
+    buzzer_play = (ui_sound_player)dlsym(mod, "buzzer_play");
+    int (*init)(const tg_host *) = dlsym(mod, "tg_mod_init");
+    void (*changed)(int) = dlsym(mod, "tg_mod_changed");
+    assert(buzzer_play && init && changed);
     static const tg_host host = { .cfg_get = config, .log = logger };
-    assert(tg_mod_init(&host) == 0);
-    int mode = atoi(argv[2]);
-    assert(g_active == (mode != 0));
+    int late = argc == 5 && !strcmp(argv[4], "late");
+    assert(buzzer_play(7, "warning.wav", true, 0) == 0);
+    if (late) assert(init(&host) == 0);
+#ifdef TG_FLAT
+    check_choices();
+    assert(!dlsym(mod, "gs_buzzer_playback"));
+    void *lib = dlopen(argv[2], RTLD_NOW | RTLD_LOCAL);
+    assert(lib && !dlsym(RTLD_DEFAULT, "_ZN13BuzzerManager11getInstanceEv"));
+#else
+    int (*note)(void *, unsigned, unsigned, int) = dlsym(mod, "gs_buzzer_playback");
+    assert(note && note(NULL, 440, 25, 80) == -1);
+    assert(dlopen(argv[2], RTLD_NOW | RTLD_GLOBAL));
+#endif
     check_stock();
+    if (!late) assert(init(&host) == 0);
+    if (late) {
+        int *result = mode == 0 ? &warned : &ready;
+        for (int i = 0; i < 1000 && !__atomic_load_n(result, __ATOMIC_ACQUIRE); i++) usleep(1000);
+        assert(__atomic_load_n(result, __ATOMIC_ACQUIRE));
+    }
+    check_stock();
+    assert(__atomic_load_n(&warned, __ATOMIC_ACQUIRE) == (mode == 0));
+#ifndef TG_FLAT
+    assert(note(NULL, 440, 25, 80) == 43);
+#else
     if (mode == 2) {
+        void (**queue)(void) = dlsym(lib, "queue_click");
+        int *attempts = dlsym(lib, "attempts");
+        assert(queue && attempts);
+        *queue = queue_click;
         assert(buzzer_play(7, "4-Back.wav", false, 0) == 1);
-        for (int i = 0; i < 1000 && __atomic_load_n(&g_active, __ATOMIC_ACQUIRE); i++) usleep(1000);
-        assert(!__atomic_load_n(&g_active, __ATOMIC_ACQUIRE));
+        for (int i = 0; i < 1000 && !__atomic_load_n(&warned, __ATOMIC_ACQUIRE); i++) usleep(1000);
+        assert(__atomic_load_n(&warned, __ATOMIC_ACQUIRE));
+        usleep(50000);
+        assert(__atomic_load_n(attempts, __ATOMIC_RELAXED) == 1);
     }
     if (mode != 1) {
         assert(buzzer_play(7, "4-Back.wav", false, 0) == 47);
@@ -133,17 +187,13 @@ int main(int argc, char **argv) {
     assert(read(fds[0], first, sizeof first) == sizeof first);
     assert(buzzer_play(7, names[2], false, 0) == 1);
     mute = 1;
-    tg_mod_changed(TG_CHANGED_CONFIG);
-    assert(g_choice == SND_OFF && !g_all);
+    changed(TG_CHANGED_CONFIG);
     assert(buzzer_play(7, names[0], false, 0) == 1);
     check_stock();
-    pthread_mutex_lock(&g_mu);
-    assert(!g_pending && !g_pending_stock);
-    pthread_mutex_unlock(&g_mu);
-    int quick = getenv("QUICK_UNMUTE") != NULL;
+    int quick = argc == 5 && !strcmp(argv[4], "quick");
     if (quick) {
         mute = 0;
-        tg_mod_changed(TG_CHANGED_CONFIG);
+        changed(TG_CHANGED_CONFIG);
     }
     assert(write(gate[1], "x", 1) == 1);
     if (quick) {
@@ -157,5 +207,6 @@ int main(int argc, char **argv) {
     struct pollfd reader = { .fd = fds[0], .events = POLLIN };
     assert(poll(&reader, 1, 100) == 0);
     check_stock();
+#endif
     return 0;
 }

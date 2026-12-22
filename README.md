@@ -1,17 +1,5 @@
 # Sounds (`sounds`)
 
-## N3 development status
-
-The N3 build limits replacements to navigation clicks. It leaves the connection
-chime and repeated sounds with the stock player, ignores saved global mute and
-volume settings for alerts, and omits the per-note volume hook. If the buzzer
-manager returns null, the triggering click may be silent. Subsequent requests
-go to the stock player until the next session.
-
-Host tests simulate playback and missing player functions. Physical playback
-and alert behavior remain unverified. The release manifest still targets
-Goggles 3 only.
-
 ## Goggles 3
 
 Choose how the goggles' button clicks sound and how loud the buzzer is: More → tinkerglass →
@@ -43,6 +31,33 @@ duty of DJI's notes there (or sleeps through them for Off). Details and the opti
 [docs/architecture.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/architecture.md#sounds).
 
 Experimental until it has been checked on the goggles ([docs/safety.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/safety.md)).
+
+## Goggles N3 development
+
+The N3 build customizes Move, Select and Back only. Connection sounds and alerts
+stay with the stock player even when Off is selected. Apply to all sounds has no
+effect on N3. The manifest still lists Goggles 3 only, pending the
+[hardware checks](docs/safety.md).
+
+With this checkout in `mods-external/sounds` under Tinkerglass core 63d0d18d,
+run from the core root on Linux with Node 24, a C compiler and the Android NDK.
+
+```sh
+pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/*.test.ts
+pnpm tg dev build --platform=zv300 --only=sounds --out=out/n3
+```
+
+For an optional AArch64 Linux run, put `aarch64-linux-gnu-gcc` and
+`qemu-aarch64` on PATH. Set `SOUNDS_ARM_SYSROOT` to the absolute root of
+a Debian-style cross toolchain containing `usr/aarch64-linux-gnu/lib`.
+For system packages this root is usually `/`. From the core root run
+
+```sh
+SOUNDS_ARM_SYSROOT=/ pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/lookup.test.ts
+```
+
+This runs the driver, mod and simulated player as ARM64 Linux binaries.
+Android library loading and physical buzzer behavior still need device checks.
 
 ## Preview on a computer
 

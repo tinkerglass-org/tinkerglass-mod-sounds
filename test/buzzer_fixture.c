@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 #include <stdbool.h>
 #include <string.h>
 
@@ -17,8 +18,13 @@ int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms)
 #include <unistd.h>
 int note_fd;
 int pause_fd = -1;
+#ifdef NULL_MANAGER
+void (*queue_click)(void);
+int attempts;
+#endif
 void *_ZN13BuzzerManager11getInstanceEv(void) {
 #ifdef NULL_MANAGER
+    if (__atomic_add_fetch(&attempts, 1, __ATOMIC_RELAXED) == 1) queue_click();
     return NULL;
 #else
     return &note_fd;
