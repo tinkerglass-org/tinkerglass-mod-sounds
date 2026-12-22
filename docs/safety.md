@@ -62,3 +62,9 @@ SDK checkout 63d0d18d. The archive reader at 52e7838f accepted the ZIP.
 Firmware matching accepted N3 01.00.0900 and rejected N3 01.00.0901 and
 Goggles 3 01.00.1600. Custom tune defaults to Off. The alpha omits Apply
 to all sounds. Playback and warning audibility still need bench testing.
+
+In 1.3.1-n3.alpha.2 the Linux N3 fixture holds a preset note, queues a
+second click and forwards a stock warning. After the held note finishes,
+neither the remaining preset nor the queued click plays. A later Move
+still works. This checks ordering only. An in-progress note cannot be
+interrupted and the fixture cannot measure physical warning audibility.

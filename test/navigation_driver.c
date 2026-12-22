@@ -250,6 +250,16 @@ int main(int argc, char **argv) {
     assert(buzzer_play(7, names[1], false, 0) == 1);
     assert(read(fds[0], first, sizeof first) == sizeof first);
     assert(buzzer_play(7, names[2], false, 0) == 1);
+    if (argc == 5 && !strcmp(argv[4], "warning")) {
+        assert(buzzer_play(7, "warning.wav", true, 0) == 45);
+        assert(write(gate[1], "x", 1) == 1);
+        struct pollfd reader = { .fd = fds[0], .events = POLLIN };
+        assert(poll(&reader, 1, 100) == 0);
+        assert(buzzer_play(7, names[0], false, 0) == 1);
+        assert(read(fds[0], first, sizeof first) == sizeof first);
+        assert(first[0] == wood_move[0].hz);
+        return 0;
+    }
     mute = 1;
     changed(TG_CHANGED_CONFIG);
     assert(buzzer_play(7, names[0], false, 0) == 1);

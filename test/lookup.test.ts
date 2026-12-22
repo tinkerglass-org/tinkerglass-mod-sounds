@@ -44,8 +44,10 @@ for (const flat of [false, true]) {
         };
         run();
         if (mode === 1) run("tune");
-        if (flat && mode === 1)
+        if (flat && mode === 1) {
           run("quick");
+          run("warning");
+        }
         if (flat) run("late");
       }
     } finally {

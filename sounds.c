@@ -115,8 +115,14 @@ static int request_tune(int event) {
     return enabled;
 }
 
-static void cancel_tune(void) {
+static void cancel_playback(void) {
     pthread_mutex_lock(&g_mu);
+#ifdef TG_FLAT
+    /* Stock audio takes priority over both remaining notes and queued previews. */
+    __atomic_store_n(&g_cancel_current, 1, __ATOMIC_RELEASE);
+    g_pending = NULL;
+    g_pending_stock = 0;
+#endif
     __atomic_store_n(&g_stop_tune, 1, __ATOMIC_RELEASE);
     g_pending_tune = 0;
     pthread_mutex_unlock(&g_mu);
@@ -150,7 +156,7 @@ int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count)
                            wav, count, &p)) {
         case SND_MUTE: return 1;
         case SND_PLAY: request(p, 0); return 1;   /* async even if sync: the UI never waits for us */
-        default: cancel_tune(); break;
+        default: cancel_playback(); break;
         }
     }
     buzzer_play_fn real = __atomic_load_n(&g_real_play, __ATOMIC_RELAXED);
@@ -337,7 +343,7 @@ __attribute__((visibility("default"))) void tg_mod_changed(int what) {
     if (c == __atomic_load_n(&g_choice, __ATOMIC_RELAXED) && v == __atomic_load_n(&g_volume, __ATOMIC_RELAXED)) return;
     __atomic_store_n(&g_choice, c, __ATOMIC_RELAXED);
     __atomic_store_n(&g_volume, v, __ATOMIC_RELAXED);
-    if (c == SND_OFF) cancel_tune();
+    if (c == SND_OFF) cancel_playback();
     TG_LOG(H, TG_INFO, "sound set: %s, volume %d %%", snd_choice_name(c), v);
     preview();
 }
