@@ -22,6 +22,17 @@ select,#tune{color:inherit;background:#101719;border:1px solid #53696d;border-ra
 #pattern{display:flex;gap:3px;height:48px;align-items:end;margin:12px 0}
 #pattern span{background:#65dfce;border-radius:4px;min-width:2px}
 button:disabled{opacity:.5;cursor:default}
+#compose{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:14px 0}
+#compose label{gap:7px;font-size:14px}
+#compose select,#tempo{padding:6px;border:1px solid #53696d;border-radius:8px;background:#101719;color:inherit;font:inherit}
+#tempo{width:5em}
+#keys{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:12px 0}
+#keys button{padding:10px 0;border-radius:7px;min-width:0}
+#keys .natural{background:#d9ebe7;color:#14282a;font-weight:650}
+#keys .sharp{background:#0d1416;color:#78ebd8}
+#keys button:active{background:#65dfce;color:#102322}
+#edit{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+#edit button{padding:6px 12px;font-size:14px}
 </style>
 <main>
 <small>TINKERGLASS &nbsp; / &nbsp; N3 &nbsp; / &nbsp; LOCAL PREVIEW</small>
@@ -35,7 +46,15 @@ button:disabled{opacity:.5;cursor:default}
 <div id="actions"><button>Move</button><button>Select</button><button>Back</button></div>
 <div id="custom">
 <label>Custom tune <select id="trigger"><option>Off</option><option>Startup</option><option>Select</option></select></label>
-<p id="hint">Paste a Bluejay-style RTTTL melody. Choose Startup or Select to hear it with that action.</p>
+<p id="hint">Choose New tune and tap notes, or paste a Bluejay-style RTTTL melody. Choose Startup or Select to hear it with that action.</p>
+<div id="compose">
+<label>BPM <input type="number" id="tempo" min="25" max="900" value="140"></label>
+<label>Length <select id="duration"><option value="">Default</option></select></label>
+<label>Octave <select id="octave"><option value="">Default</option></select></label>
+<label><input type="checkbox" id="dot"> Dotted</label>
+</div>
+<div id="keys" role="group" aria-label="Append a note"></div>
+<div id="edit"><button id="rest">+ Rest</button><button id="remove">Remove last</button><button id="new">New tune</button><button id="undo">Undo</button></div>
 <label for="tune">RTTTL melody <output id="count"></output></label>
 <input id="tune" spellcheck="false" autocomplete="off" aria-describedby="hint detail">
 <div id="pattern" aria-hidden="true"></div>
@@ -83,6 +102,7 @@ const wasm = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes)).expor
 const memory = new DataView(wasm.memory.buffer);
 let tune = [];
 function validate() {
+  syncComposer();
   stop();
   tune = [];
   const text = editor.value.trim();
@@ -104,15 +124,80 @@ function validate() {
     bar.title = (hz ? hz+" Hz" : "Rest") + " · " + ms + " ms";
     bars.append(bar);
   }
-  editor.setAttribute("aria-invalid", String(!count));
+  const blank = /^[^:]*:[^:]*:$/.test(text);
+  editor.setAttribute("aria-invalid", String(!count && !blank));
   byId("copy").disabled = byId("listen").disabled = !count;
   byId("detail").textContent = count ? count+" steps · "+total+" ms · "+(trigger.value === "Startup" ? "Once per Tinkerglass session" : trigger.value === "Select" ? "Replaces Select" : "Preview only") :
-    "Check name:defaults:notes. Use up to 95 ASCII characters, 32 steps, 1 second per step and 4 seconds total.";
+    blank ? "Tap a note to start your melody." : "Check name:defaults:notes. Use up to 95 ASCII characters, 32 steps, 1 second per step and 4 seconds total.";
   byId("listen").textContent = trigger.value === "Startup" ? "Play startup" : "Play tune";
   update();
 }
+const undo = [];
+const tempo = byId("tempo");
+for (const d of [1,2,4,8,16,32,64]) byId("duration").add(new Option("1/"+d,d));
+for (let o=3;o<=8;o++) byId("octave").add(new Option(o,o));
+function syncComposer() {
+  const parts = editor.value.split(":");
+  const header = parts.length === 3 ? parts[1] : "";
+  const bpm = header.match(/(?:^|,)\s*b\s*=\s*(\d+)/i);
+  tempo.value = bpm ? bpm[1] : 63;
+  byId("undo").disabled = !undo.length;
+  byId("remove").disabled = parts.length !== 3 || !parts[2].trim();
+}
+function edit(text) {
+  if (text === editor.value) return;
+  if (undo.length >= 50) undo.shift();
+  undo.push(editor.value);
+  editor.value = text;
+  validate();
+}
+function partsForEdit() {
+  const parts = editor.value.trim().split(":");
+  if (parts.length === 3) return parts;
+  if (!editor.value.trim()) return ["Tune","d=8,o=5,b="+(tempo.value || 140),""];
+  statusLine.textContent = "Fix the RTTTL header or choose New tune.";
+}
+function appendNote(key) {
+  const parts = partsForEdit();
+  if (!parts) return;
+  const note = byId("duration").value + key + (key === "p" ? "" : byId("octave").value) + (byId("dot").checked ? "." : "");
+  const body = parts[2].trim();
+  parts[2] = body + (body && !body.endsWith(",") ? "," : "") + note;
+  edit(parts.join(":"));
+}
+for (const [i,key] of ["c","d","e","f","g","a","b"].entries()) {
+  for (const sharp of [false,true]) {
+    if (sharp && (key === "e" || key === "b")) continue;
+    const button = document.createElement("button");
+    button.className = sharp ? "sharp" : "natural";
+    button.style.gridArea = (sharp ? 1 : 2) + " / " + (i+1);
+    button.textContent = key.toUpperCase() + (sharp ? "♯" : "");
+    button.onclick = () => appendNote(key + (sharp ? "#" : ""));
+    byId("keys").append(button);
+  }
+}
+tempo.onchange = () => {
+  if (!tempo.value || !tempo.reportValidity()) { syncComposer(); return; }
+  const parts = partsForEdit();
+  if (!parts) return;
+  const fields = parts[1].split(",").filter(v => v.trim() && !/^\s*b\s*=/i.test(v));
+  parts[1] = [...fields, "b="+tempo.valueAsNumber].join(",");
+  edit(parts.join(":"));
+};
+byId("rest").onclick = () => appendNote("p");
+byId("new").onclick = () => edit("Tune:d=8,o=5,b="+(tempo.value || 140)+":");
+byId("remove").onclick = () => {
+  const parts = partsForEdit();
+  if (!parts) return;
+  parts[2] = parts[2].split(",").slice(0,-1).join(",");
+  edit(parts.join(":"));
+};
+byId("undo").onclick = () => {
+  if (undo.length) { editor.value = undo.pop(); validate(); }
+};
 editor.value = data.tune.default;
-editor.oninput = trigger.onchange = validate;
+editor.oninput = () => { undo.length = 0; validate(); };
+trigger.onchange = validate;
 byId("stop").onclick = () => { stop(); statusLine.textContent = "Stopped"; };
 byId("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(editor.value.trim()); statusLine.textContent = "RTTTL copied"; }

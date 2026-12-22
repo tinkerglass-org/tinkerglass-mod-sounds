@@ -87,6 +87,12 @@ Run `node preview/build.mjs` from this checkout with Node 24 and a C compiler
 available as `cc`. The RTTTL parser also needs Clang with WebAssembly support
 and wasm-ld. Set `WASM_CC` to an absolute Clang path if needed. Open `out/preview/index.html` in a browser. Select a melody
 and press Move, Select or Back. Start with low speaker volume.
+To compose a melody, choose **New tune**, set BPM and tap the notes in order.
+Length, Octave and Dotted apply to the next notes you add. Use **+ Rest**
+for a pause. **Undo** reverses button edits until you type or paste a score.
+Choose **Play tune** to listen and **Copy RTTTL** to keep the result before
+closing the page. The preview runs locally and edits are temporary.
+
 Enable **Match Tinkerglass console keys** to hear the Select pattern for
 all three actions, as requested by the current Tinkerglass console.
 
