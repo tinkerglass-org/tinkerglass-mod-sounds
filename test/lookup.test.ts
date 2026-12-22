@@ -43,6 +43,7 @@ for (const flat of [false, true]) {
           execFileSync(sysroot ? "qemu-aarch64" : driver, [...prefix, ...args, ...options], { timeout: 5000, env });
         };
         run();
+        if (mode === 1) run("tune");
         if (flat && mode === 1)
           run("quick");
         if (flat) run("late");

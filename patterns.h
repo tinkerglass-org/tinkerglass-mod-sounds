@@ -40,7 +40,7 @@
 typedef struct {
     unsigned short hz;
     unsigned char duty;      /* percent; 0 = rest */
-    unsigned char ms;
+    unsigned short ms;
 } snd_note;
 
 typedef struct {

@@ -1,5 +1,27 @@
 # Sounds (`sounds`)
 
+## ESC-style custom tune
+
+Choose **Custom tune** in Sounds, then paste a single Bluejay-style RTTTL
+track into **RTTTL melody**. Try `Tune:d=8,o=5,b=140:c,e,g`.
+
+- **Off** keeps your usual click set. This is the default.
+- **Startup** plays once when the Sounds player becomes available in each
+  Tinkerglass session. Restarting Tinkerglass starts another session.
+- **Select** replaces Select clicks. The current Tinkerglass console requests
+  Select for all its buttons. DJI menus can request Move and Back separately.
+
+Melody / Mute set to Off silences custom playback. A new click or a stock
+alert cancels the rest of the tune. A tone already playing can finish.
+Invalid scores fall back to normal clicks. Physical alert timing needs testing.
+
+Use a name, defaults and notes separated by colons. The defaults are duration
+`d=4`, octave `o=6` and tempo `b=63`. Notes support sharps, dots, explicit
+octaves and rests (`p`). Use powers of two from 1 to 64 for duration, octaves
+3–8 and 25–900 BPM. The player shifts pitches by octaves into the buzzer range.
+Use up to 95 printable ASCII characters and 32 steps, 8–1000 ms per step and
+four seconds of written music. Hardware gaps can extend playback slightly.
+
 ## Goggles 3
 
 Choose how the goggles' button clicks sound and how loud the buzzer is: More → tinkerglass →
@@ -62,7 +84,8 @@ Android library loading and physical buzzer behavior still need device checks.
 ## Preview on a computer
 
 Run `node preview/build.mjs` from this checkout with Node 24 and a C compiler
-available as `cc`. Open `out/preview/index.html` in a browser. Select a melody
+available as `cc`. The RTTTL parser also needs Clang with WebAssembly support
+and wasm-ld. Set `WASM_CC` to an absolute Clang path if needed. Open `out/preview/index.html` in a browser. Select a melody
 and press Move, Select or Back. Start with low speaker volume.
 Enable **Match Tinkerglass console keys** to hear the Select pattern for
 all three actions, as requested by the current Tinkerglass console.

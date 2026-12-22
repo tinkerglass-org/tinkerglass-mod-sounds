@@ -65,6 +65,31 @@
       "default": true,
       "live": true,
       "help": "On Goggles 3, enabling this lets Off silence warnings and recording sounds too. On N3 those sounds always use stock playback."
+    },
+    "trigger": {
+      "type": "enum",
+      "label": "Custom tune",
+      "default": "Off",
+      "options": [
+        "Off",
+        "Startup",
+        "Select"
+      ],
+      "live": true,
+      "help": "Play an RTTTL melody once per Tinkerglass session or on Select. Melody / Mute set to Off silences it."
+    },
+    "tune": {
+      "type": "string",
+      "label": "RTTTL melody",
+      "default": "Tune:d=8,o=5,b=140:c,e,g",
+      "live": true,
+      "when": {
+        "trigger": [
+          "Startup",
+          "Select"
+        ]
+      },
+      "help": "Up to 95 ASCII characters, 32 notes and 4 seconds. Invalid tunes leave regular clicks active."
     }
   },
   "links": {

@@ -11,7 +11,7 @@ const bin = resolve(root, "out/notes");
 execFileSync("cc", ["-std=gnu11", "-DTG_FLAT=1", "-Wall", "-Wextra", "-Werror",
   resolve(root, "preview/notes.c"), "-o", bin, "-lm"]);
 const notes = JSON.parse(execFileSync(bin, { encoding: "utf8" }));
-const { sound, volume } = JSON.parse(readFileSync(resolve(root, "mod.json"), "utf8")).config;
+const { sound, volume, tune } = JSON.parse(readFileSync(resolve(root, "mod.json"), "utf8")).config;
 assert.equal(notes.length, sound.options.length);
 for (const [i, levels] of notes.entries()) {
   assert.equal(levels.length, 1 + (volume.max - volume.min) / volume.step);
@@ -25,7 +25,12 @@ for (const [i, levels] of notes.entries()) {
     }
   }
 }
-const data = JSON.stringify({ notes, sound, volume }).replaceAll("<", "\\u003c");
+const wasm = resolve(output, "tune.wasm");
+execFileSync(process.env.WASM_CC || "clang", ["--target=wasm32", "-Oz", "-nostdlib", "-fno-builtin",
+  "-Wl,--no-entry", "-Wl,--export=input", "-Wl,--export=score", "-Wl,--export=parse",
+  resolve(root, "preview/tune.c"), "-o", wasm]);
+const parser = readFileSync(wasm).toString("base64");
+const data = JSON.stringify({ notes, sound, volume, tune, parser }).replaceAll("<", "\\u003c");
 const html = readFileSync(resolve(root, "preview/index.html"), "utf8");
 writeFileSync(resolve(output, "index.html"), html.replace("/*DATA*/", () => data));
 console.log("Built", resolve(output, "index.html"));

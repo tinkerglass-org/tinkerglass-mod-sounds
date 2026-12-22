@@ -38,6 +38,7 @@
 #include "tg_sym.h"
 #endif
 #include "patterns.h"
+#include "rtttl.h"
 
 TG_MOD("sounds");
 
@@ -72,6 +73,55 @@ static int g_cancel_current;         /* stays set across a quick unmute until th
 static const snd_pattern *g_pending;
 static int g_pending_stock;          /* preview of Original: one stock click */
 
+enum tune_trigger { TUNE_OFF, TUNE_STARTUP, TUNE_SELECT };
+static int g_trigger;
+static tune_score g_score;
+static int g_pending_tune, g_stop_tune;
+
+static void load_tune(void) {
+    char mode[16], text[TUNE_BYTES + 1];
+    int trigger = TUNE_OFF;
+    tune_score score = {0};
+    if (H->cfg_get(NULL, "trigger", mode, sizeof mode) > 0) {
+        if (!strcmp(mode, "Startup")) trigger = TUNE_STARTUP;
+        if (!strcmp(mode, "Select")) trigger = TUNE_SELECT;
+    }
+    if (trigger && (H->cfg_get(NULL, "tune", text, sizeof text) <= 0 || !tune_parse(text, &score))) {
+        TG_LOG(H, TG_WARN, "Invalid RTTTL tune, using regular navigation sounds");
+        trigger = TUNE_OFF;
+    }
+    pthread_mutex_lock(&g_mu);
+    if (trigger != g_trigger || score.count != g_score.count ||
+        memcmp(score.notes, g_score.notes, sizeof score.notes)) {
+        __atomic_store_n(&g_stop_tune, 1, __ATOMIC_RELEASE);
+        g_pending_tune = 0;
+        g_trigger = trigger;
+        g_score = score;
+    }
+    pthread_mutex_unlock(&g_mu);
+}
+
+static int request_tune(int event) {
+    pthread_mutex_lock(&g_mu);
+    int enabled = g_trigger == event && __atomic_load_n(&g_choice, __ATOMIC_RELAXED) != SND_OFF;
+    if (enabled) {
+        __atomic_store_n(&g_stop_tune, 1, __ATOMIC_RELEASE);
+        g_pending = NULL;
+        g_pending_stock = 0;
+        g_pending_tune = 1;
+        pthread_cond_signal(&g_cv);
+    }
+    pthread_mutex_unlock(&g_mu);
+    return enabled;
+}
+
+static void cancel_tune(void) {
+    pthread_mutex_lock(&g_mu);
+    __atomic_store_n(&g_stop_tune, 1, __ATOMIC_RELEASE);
+    g_pending_tune = 0;
+    pthread_mutex_unlock(&g_mu);
+}
+
 static void request(const snd_pattern *p, int stock) {
     pthread_mutex_lock(&g_mu);
 #ifdef TG_FLAT
@@ -81,6 +131,8 @@ static void request(const snd_pattern *p, int stock) {
         stock = 0;
     }
 #endif
+    __atomic_store_n(&g_stop_tune, 1, __ATOMIC_RELEASE);
+    g_pending_tune = 0;
     g_pending = p;
     g_pending_stock = stock;
     pthread_cond_signal(&g_cv);
@@ -92,12 +144,13 @@ static void request(const snd_pattern *p, int stock) {
 __attribute__((visibility("default")))
 int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count) {
     if (__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) {
+        if (!count && snd_kind_of(wav) == SND_SELECT && request_tune(TUNE_SELECT)) return 1;
         const snd_pattern *p = NULL;
         switch (snd_decide(__atomic_load_n(&g_choice, __ATOMIC_RELAXED), __atomic_load_n(&g_volume, __ATOMIC_RELAXED),
                            wav, count, &p)) {
         case SND_MUTE: return 1;
         case SND_PLAY: request(p, 0); return 1;   /* async even if sync: the UI never waits for us */
-        default: break;
+        default: cancel_tune(); break;
         }
     }
     buzzer_play_fn real = __atomic_load_n(&g_real_play, __ATOMIC_RELAXED);
@@ -143,7 +196,7 @@ int gs_buzzer_playback(void *buzzer, unsigned int hz, unsigned int duty, int ms)
 }
 #endif
 
-static void play(const snd_pattern *p) {
+static void play(const snd_pattern *p, int custom) {
     void *mgr = g_instance();
     if (!mgr) {
 #ifdef TG_FLAT
@@ -158,6 +211,7 @@ static void play(const snd_pattern *p) {
         /* A note already in the player must finish on its own. */
         if (__atomic_load_n(&g_cancel_current, __ATOMIC_ACQUIRE)) return;
 #endif
+        if (custom && __atomic_load_n(&g_stop_tune, __ATOMIC_ACQUIRE)) return;
         const snd_note *n = &p->n[i];
         if (n->duty) g_play_back(mgr, n->hz, snd_duty(n->duty, vol), n->ms);   /* blocks for the note */
         else usleep((useconds_t)n->ms * 1000);
@@ -230,14 +284,23 @@ static void *worker(void *arg) {
         }
         g_choice = read_choice();
         g_volume = read_volume();
+        load_tune();
         activate();
+        request_tune(TUNE_STARTUP);
     }
 #endif
     for (;;) {
         pthread_mutex_lock(&g_mu);
-        while (!g_pending && !g_pending_stock) pthread_cond_wait(&g_cv, &g_mu);
+        while (!g_pending && !g_pending_stock && !g_pending_tune) pthread_cond_wait(&g_cv, &g_mu);
         const snd_pattern *p = g_pending;
         int stock = g_pending_stock;
+        int custom = g_pending_tune;
+        tune_score score;
+        if (custom) {
+            score = g_score;
+            g_pending_tune = 0;
+            __atomic_store_n(&g_stop_tune, 0, __ATOMIC_RELEASE);
+        }
         g_pending = NULL;
         g_pending_stock = 0;
 #ifdef TG_FLAT
@@ -245,7 +308,14 @@ static void *worker(void *arg) {
 #endif
         pthread_mutex_unlock(&g_mu);
 
-        if (p) play(p);
+        if (custom) {
+            snd_note notes[TUNE_NOTES];
+            for (int i = 0; i < score.count; i++) {
+                tune_note n = score.notes[i];
+                notes[i] = (snd_note){n.hz, n.hz ? 8 : 0, n.ms};
+            }
+            play(&(snd_pattern){notes, score.count}, 1);
+        } else if (p) play(p, 0);
 #ifdef TG_FLAT
         /* A failed manager disables custom playback, including work queued during lookup. */
         if (!__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) return NULL;
@@ -258,6 +328,7 @@ static void *worker(void *arg) {
 /* The loader's notice: new settings. A new choice or volume plays once as a preview. */
 __attribute__((visibility("default"))) void tg_mod_changed(int what) {
     if (!(what & TG_CHANGED_CONFIG) || !__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) return;
+    load_tune();
     int c = read_choice(), v = read_volume(), all = read_all();
     if (all != __atomic_load_n(&g_all, __ATOMIC_RELAXED)) {
         __atomic_store_n(&g_all, all, __ATOMIC_RELAXED);
@@ -266,6 +337,7 @@ __attribute__((visibility("default"))) void tg_mod_changed(int what) {
     if (c == __atomic_load_n(&g_choice, __ATOMIC_RELAXED) && v == __atomic_load_n(&g_volume, __ATOMIC_RELAXED)) return;
     __atomic_store_n(&g_choice, c, __ATOMIC_RELAXED);
     __atomic_store_n(&g_volume, v, __ATOMIC_RELAXED);
+    if (c == SND_OFF) cancel_tune();
     TG_LOG(H, TG_INFO, "sound set: %s, volume %d %%", snd_choice_name(c), v);
     preview();
 }
@@ -276,6 +348,7 @@ int tg_mod_init(const tg_host *host) {
     g_choice = read_choice();
     g_volume = read_volume();
     g_all = read_all();
+    load_tune();
 
 #ifdef TG_FLAT
     /* Wait for the stock forwarding path before handling any navigation requests. */
@@ -313,11 +386,13 @@ int tg_mod_init(const tg_host *host) {
     }
 
 #ifdef TG_FLAT
-    if (!late) activate();
+    if (late) return 0;
+    activate();
 #else
     __atomic_store_n(&g_active, 1, __ATOMIC_RELEASE);
     TG_LOG(H, TG_INFO, "sound set: %s, volume %d %%, all sounds %s", snd_choice_name(g_choice), g_volume,
            g_all ? "on" : "off");
 #endif
+    request_tune(TUNE_STARTUP);
     return 0;
 }

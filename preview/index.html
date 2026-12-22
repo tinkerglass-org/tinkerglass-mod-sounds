@@ -15,6 +15,13 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3
 label{display:flex;justify-content:space-between}input[type=range]{width:100%;margin:16px 0 26px;accent-color:#65dfce}
 #actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#actions button{padding:18px 4px;font-weight:650}
 #actions button:active{background:#356e66}footer,#status{font-size:14px}#status{margin:14px 0 0;min-height:22px}
+select,#tune{color:inherit;background:#101719;border:1px solid #53696d;border-radius:9px;padding:10px;font:inherit}
+#tune{width:100%;font:15px/1.6 monospace;margin:8px 0}
+#custom{border-top:1px solid #425457;padding-top:18px;margin-top:18px}
+#custom label{align-items:center}#custom p{font-size:14px;margin:6px 0 12px}
+#pattern{display:flex;gap:3px;height:48px;align-items:end;margin:12px 0}
+#pattern span{background:#65dfce;border-radius:4px;min-width:2px}
+button:disabled{opacity:.5;cursor:default}
 </style>
 <main>
 <small>TINKERGLASS &nbsp; / &nbsp; N3 &nbsp; / &nbsp; LOCAL PREVIEW</small>
@@ -26,6 +33,15 @@ label{display:flex;justify-content:space-between}input[type=range]{width:100%;ma
 <input id="volume" type="range">
 <label style="justify-content:start;gap:8px;margin-bottom:12px"><input type="checkbox" id="console"> Match Tinkerglass console keys</label>
 <div id="actions"><button>Move</button><button>Select</button><button>Back</button></div>
+<div id="custom">
+<label>Custom tune <select id="trigger"><option>Off</option><option>Startup</option><option>Select</option></select></label>
+<p id="hint">Paste a Bluejay-style RTTTL melody. Choose Startup or Select to hear it with that action.</p>
+<label for="tune">RTTTL melody <output id="count"></output></label>
+<input id="tune" spellcheck="false" autocomplete="off" aria-describedby="hint detail">
+<div id="pattern" aria-hidden="true"></div>
+<p id="detail" role="status"></p>
+<button id="listen">Play tune</button> <button id="stop">Stop</button> <button id="copy">Copy RTTTL</button>
+</div>
 <p id="status" role="status">Ready to preview</p>
 </section>
 <footer>Audio plays on this computer only. The pitch and timing come from the Sounds mod. Your speakers approximate the buzzer. This page has no USB connection and changes no settings on the goggles.</footer>
@@ -61,14 +77,60 @@ byId("console").onchange = () => {
 };
 slider.oninput = update;
 update();
+const editor = byId("tune"), trigger = byId("trigger");
+const moduleBytes = Uint8Array.from(atob(data.parser), c => c.charCodeAt(0));
+const wasm = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes)).exports;
+const memory = new DataView(wasm.memory.buffer);
+let tune = [];
+function validate() {
+  stop();
+  tune = [];
+  const text = editor.value.trim();
+  byId("count").textContent = text.length + " / 95";
+  const valid = /^[ -~]{1,95}$/.test(text);
+  if (valid) new Uint8Array(wasm.memory.buffer, wasm.input.value, 96).set(new TextEncoder().encode(text + "\0"));
+  const count = valid ? wasm.parse() : 0;
+  const bars = byId("pattern");
+  bars.replaceChildren();
+  let total = 0;
+  for (let i=0; i<count; i++) {
+    const pos = wasm.score.value + 4 + 4*i;
+    const hz = memory.getUint16(pos,true), ms = memory.getUint16(pos+2,true);
+    tune.push([hz, hz ? 8 : 0, ms]);
+    total += ms;
+    const bar = document.createElement("span");
+    bar.style.flex = String(ms);
+    bar.style.height = hz ? (hz / 50) + "%" : "0";
+    bar.title = (hz ? hz+" Hz" : "Rest") + " · " + ms + " ms";
+    bars.append(bar);
+  }
+  editor.setAttribute("aria-invalid", String(!count));
+  byId("copy").disabled = byId("listen").disabled = !count;
+  byId("detail").textContent = count ? count+" steps · "+total+" ms · "+(trigger.value === "Startup" ? "Once per Tinkerglass session" : trigger.value === "Select" ? "Replaces Select" : "Preview only") :
+    "Check name:defaults:notes. Use up to 95 ASCII characters, 32 steps, 1 second per step and 4 seconds total.";
+  byId("listen").textContent = trigger.value === "Startup" ? "Play startup" : "Play tune";
+  update();
+}
+editor.value = data.tune.default;
+editor.oninput = trigger.onchange = validate;
+byId("stop").onclick = () => { stop(); statusLine.textContent = "Stopped"; };
+byId("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(editor.value.trim()); statusLine.textContent = "RTTTL copied"; }
+  catch { editor.select(); statusLine.textContent = "Press Ctrl+C to copy"; }
+};
+validate();
 async function play(index, label) {
   stop();
   const current = ticket;
-  if (byId("console").checked) {
+  if (index >= 0 && byId("console").checked) {
     index = 1;
     label = "Console " + label + " → Select";
   }
-  const pattern = data.notes[choice][(Number(slider.value)-min)/step][index];
+  if (slider.disabled) { statusLine.textContent = "Navigation muted"; return; }
+  const custom = index < 0 || (index === 1 && trigger.value === "Select" && tune.length);
+  const duty = Math.max(1, Math.round(Math.asin(Math.sin(Math.PI*0.08)*Number(slider.value)/100)*100/Math.PI));
+  const pattern = custom ? tune.map(([hz, ,ms]) => [hz,hz ? duty : 0,ms]) :
+    data.notes[choice][(Number(slider.value)-min)/step][index];
   if (!pattern.length) { statusLine.textContent="Navigation muted"; return; }
   audio ??= new AudioContext();
   await audio.resume();
@@ -90,10 +152,12 @@ async function play(index, label) {
     }
     t = end + (duty ? 0.006 : 0);
   }
-  statusLine.textContent = [data.sound.options[choice], label, pattern.filter(n=>n[1]).map(n=>n[0]).join(" → ")+" Hz"].join(" · ");
+  statusLine.textContent = [custom ? "Custom" : data.sound.options[choice], label, pattern.filter(n=>n[1]).map(n=>n[0]).join(" → ")+" Hz"].join(" · ");
 }
 [...byId("actions").children].forEach((b,i) => b.onclick = () => play(i,b.textContent).catch(() => {
   statusLine.textContent="Playback unavailable. Check your browser audio settings.";
 }));
+byId("listen").onclick = () => play(-1, trigger.value === "Off" ? "Preview" : trigger.value)
+  .catch(() => { statusLine.textContent = "Audio unavailable"; });
 </script>
 </html>

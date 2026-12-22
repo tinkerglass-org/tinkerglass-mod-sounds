@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include "tg.h"
 #include "../patterns.h"
+#include "../rtttl.h"
 #include <stdbool.h>
 #ifdef TG_FLAT
 #include "ui_internal.h"
@@ -23,11 +24,14 @@ static void queue_click(void) {
 #endif
 static int warned, ready;
 static int mute;
+static const char *trigger, *melody;
 static int config(const char *mod, const char *key, char *out, int len) {
     (void)mod; (void)len;
 #ifndef TG_FLAT
     if (!strcmp(key, "all")) { strcpy(out, "0"); return 1; }
 #endif
+    if (trigger && !strcmp(key, "trigger")) { strcpy(out, trigger); return strlen(out); }
+    if (melody && !strcmp(key, "tune")) { strcpy(out, melody); return strlen(out); }
     if (!mute) return 0;
     if (!strcmp(key, "sound")) { strcpy(out, "Off"); return 3; }
     if (strcmp(key, "all")) return 0;
@@ -108,6 +112,61 @@ static void check_console(int notes) {
 
 #endif
 
+static void expect_tone(int fd, int hz, int ms) {
+    int note[3];
+    assert(read(fd, note, sizeof note) == sizeof note);
+    assert(note[0] == hz && note[1] == snd_duty(8, 50) && note[2] == ms);
+}
+
+static void check_tune(void *lib, const tg_host *host, int (*init)(const tg_host *), void (*changed)(int)) {
+    tune_score score;
+    assert(tune_parse("Ex:o=5,b=120,d=8: c#.,16p,16g5.", &score));
+    assert(score.count == 3 && score.notes[0].hz == 2217 && score.notes[0].ms == 375);
+    assert(score.notes[1].hz == 0 && score.notes[1].ms == 125 && score.notes[2].ms == 188);
+    const char *bad[] = {"", "x::", "x::p", "x::c,", "x:d=3:c", "x:b=0:c", "x:o=99:c",
+        "x::c#x", "x::c,,d", "x:b=60:c,c,c,c,c", "x:b=999999999:c", "x::c\nd"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) assert(!tune_parse(bad[i], &score));
+    int fds[2];
+    assert(pipe(fds) == 0);
+    int *sink = dlsym(lib, "note_fd");
+    assert(sink);
+    *sink = fds[1];
+    trigger = "Startup";
+    melody = "Tune:d=8,o=5,b=140:c,e,g";
+    assert(init(host) == 0);
+    expect_tone(fds[0], 2093, 214);
+    expect_tone(fds[0], 2637, 214);
+    expect_tone(fds[0], 3136, 214);
+    changed(TG_CHANGED_CONFIG);
+    struct pollfd reader = { .fd = fds[0], .events = POLLIN };
+    assert(poll(&reader, 1, 50) == 0);
+    trigger = "Select";
+    melody = "Click:d=16,o=5,b=150:d";
+    changed(TG_CHANGED_CONFIG);
+    assert(buzzer_play(7, "2-ButtonAndSelectBox.wav", false, 0) == 1);
+    expect_tone(fds[0], 2349, 100);
+    check_stock();
+    int gate[2];
+    assert(pipe(gate) == 0);
+    int *pause_fd = dlsym(lib, "pause_fd");
+    assert(pause_fd);
+    __atomic_store_n(pause_fd, gate[0], __ATOMIC_RELEASE);
+    melody = "Pair:d=16,o=5,b=150:c,e";
+    changed(TG_CHANGED_CONFIG);
+    assert(buzzer_play(7, "6-EnterMenu.wav", false, 0) == 1);
+    expect_tone(fds[0], 2093, 100);
+    assert(buzzer_play(7, "warning.wav", true, 0) == 45);
+    assert(write(gate[1], "x", 1) == 1);
+    assert(poll(&reader, 1, 50) == 0);
+    mute = 1;
+    changed(TG_CHANGED_CONFIG);
+    assert(buzzer_play(7, "6-EnterMenu.wav", false, 0) == 1);
+    assert(poll(&reader, 1, 50) == 0);
+    melody = "broken";
+    changed(TG_CHANGED_CONFIG);
+    assert(__atomic_load_n(&warned, __ATOMIC_ACQUIRE));
+}
+
 int main(int argc, char **argv) {
     assert(argc == 4 || argc == 5);
     int mode = atoi(argv[3]);
@@ -129,9 +188,14 @@ int main(int argc, char **argv) {
 #else
     int (*note)(void *, unsigned, unsigned, int) = dlsym(mod, "gs_buzzer_playback");
     assert(note && note(NULL, 440, 25, 80) == -1);
-    assert(dlopen(argv[2], RTLD_NOW | RTLD_GLOBAL));
+    void *lib = dlopen(argv[2], RTLD_NOW | RTLD_GLOBAL);
+    assert(lib);
 #endif
     check_stock();
+    if (argc == 5 && !strcmp(argv[4], "tune")) {
+        check_tune(lib, &host, init, changed);
+        return 0;
+    }
     if (!late) assert(init(&host) == 0);
     if (late) {
         int *result = mode == 0 ? &warned : &ready;
