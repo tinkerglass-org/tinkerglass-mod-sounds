@@ -24,3 +24,28 @@ Confirm a recovery procedure before installing any test build.
   behavior after stopping and power cycling.
 - Record firmware, core revision, mod revision and observations without device
   identifiers. Review the settings labels and release SDK before enabling N3.
+
+## Custom tune checks
+
+Custom tune defaults to Off. Startup refers to one Tinkerglass session.
+Select replaces a navigation click, including the clicks the Tinkerglass
+console maps to Select. The normal volume slider scales tune playback.
+On N3 the stock player handles connection sounds, warnings and repeated calls.
+
+The worker copies the score before playback. Another click, mute or a
+forwarded stock sound cancels the queued tune and subsequent notes. The
+current note or rest can take up to one second to finish. The simulated
+player verifies forwarding and cancellation. The actual buzzer may handle
+overlapping requests differently.
+
+With the aircraft off and volume low, record the result of each check.
+
+| Check | Expected result | Hardware result |
+| --- | --- | --- |
+| Start with Custom tune Off | Navigation uses the selected stock or preset clicks | Pending |
+| Start with Startup selected | One tune after player initialization, none on a settings refresh | Pending |
+| Pick Select and use DJI menus | Select plays the tune. Move and Back keep their assigned sounds | Pending |
+| Enter invalid RTTTL | Regular navigation clicks remain available | Pending |
+| Mute during a tune | Remaining notes stop after the current step | Pending |
+| Simulate a warning during a tune on the bench | Warning stays audible at stock volume on N3 | Pending |
+| Stop the session and power cycle with auto-start off | Stock UI and sounds return | Pending |

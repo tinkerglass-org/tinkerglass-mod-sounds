@@ -100,3 +100,32 @@ The generator uses the N3 navigation rules in `patterns.h` at each volume step.
 The page synthesizes the fundamental frequency of each note with a short decay.
 It works offline, has no USB access and cannot measure buzzer loudness or verify
 hardware playback.
+
+### Reproduce the composer checks
+
+Run these commands from the Sounds checkout using Node 24, a C compiler,
+Clang with the wasm32 target, wasm-ld and Chrome. Set `CHROME` to the browser
+executable if it is named differently on your system.
+
+```sh
+node preview/build.mjs
+node preview/check.mjs
+```
+
+Open `out/preview/index.html` to compose offline. The generated page embeds
+the same C parser as the mod through WebAssembly. The browser synthesizes
+the pitches, so actual loudness and buzzer timing require the
+[hardware checks](docs/safety.md).
+
+### Example scores
+
+| Score | What to listen for |
+| --- | --- |
+| `Tune:d=8,o=5,b=140:c,e,g` | Three rising notes |
+| `Click:d=16,o=5,b=150:d` | One short Select tone |
+| `Blue:d=16,o=5,b=150:d,p,c#.` | A rest followed by a dotted sharp |
+
+The parser accepts one monophonic track. A whole phrase shifts by octaves
+when it fits the buzzer range. Wider melodies can fold individual pitches
+into a different octave. The app stores the RTTTL text, so keep a copy of
+the original score if you plan to edit it later.
