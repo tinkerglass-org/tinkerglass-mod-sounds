@@ -49,3 +49,16 @@ With the aircraft off and volume low, record the result of each check.
 | Mute during a tune | Remaining notes stop after the current step | Pending |
 | Simulate a warning during a tune on the bench | Warning stays audible at stock volume on N3 | Pending |
 | Stop the session and power cycle with auto-start off | Stock UI and sounds return | Pending |
+
+## Local N3 alpha
+
+Run `node dev/n3-alpha.mjs` from the Sounds checkout to stage a separate
+manifest and sources under `out/n3-alpha`. From the SDK checkout, run
+`pnpm tg dev pack --dir=mods-external/sounds/out/n3-alpha --platform=zv300`
+when the mod is checked out at that path. The public manifest stays unchanged.
+
+Version 1.3.1-n3.alpha.1 passed strict N3 source and archive checks with
+SDK checkout 63d0d18d. The archive reader at 52e7838f accepted the ZIP.
+Firmware matching accepted N3 01.00.0900 and rejected N3 01.00.0901 and
+Goggles 3 01.00.1600. Custom tune defaults to Off. The alpha omits Apply
+to all sounds. Playback and warning audibility still need bench testing.
