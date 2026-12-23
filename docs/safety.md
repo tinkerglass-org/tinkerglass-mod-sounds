@@ -19,7 +19,8 @@ Confirm a recovery procedure before installing any test build.
 - Check Move, Select and Back in both menus at low volume. Verify the preview,
   quick mute and unmute, then Original at 100%.
 - Confirm connection sounds and a safely simulated stock warning remain audible
-  at stock volume with Off selected and after changing Apply to all sounds.
+  at stock volume with Off selected. Stop if Apply to all sounds appears on N3.
+  This control belongs to the Goggles 3 build.
 - Stop on any missing warning, UI stall or unexpected sound. Verify stock
   behavior after stopping and power cycling.
 - Record firmware, core revision, mod revision and observations without device

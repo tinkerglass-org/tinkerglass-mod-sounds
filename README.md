@@ -57,16 +57,20 @@ Experimental until it has been checked on the goggles ([docs/safety.md](https://
 ## Goggles N3 development
 
 The N3 build customizes Move, Select and Back only. Connection sounds and alerts
-stay with the stock player even when Off is selected. Apply to all sounds has no
-effect on N3. The manifest still lists Goggles 3 only, pending the
+stay with the stock player even when Off is selected. The N3 alpha omits Apply to all sounds
+and ignores saved values for that setting. The manifest still lists Goggles 3 only, pending the
 [hardware checks](docs/safety.md).
 
 With this checkout in `mods-external/sounds` under Tinkerglass core 63d0d18d,
-run from the core root on Linux with Node 24, a C compiler and the Android NDK.
+run from the core root on Linux with Node 24, a C compiler, unzip, readelf and the Android NDK.
 
 ```sh
 pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/*.test.ts
-pnpm tg dev build --platform=zv300 --only=sounds --out=out/n3
+node mods-external/sounds/dev/n3-alpha.mjs
+pnpm tg dev check --dir=mods-external/sounds/out/n3-alpha --target=n3 --strict
+pnpm tg dev pack --dir=mods-external/sounds/out/n3-alpha --platform=zv300
+pnpm tg dev check --release=out/tinkerglass-mod-zv300.zip --target=n3 --strict
+node mods-external/sounds/dev/check-n3.mjs out/tinkerglass-mod-zv300.zip
 ```
 
 For an optional AArch64 Linux run, put `aarch64-linux-gnu-gcc` and
