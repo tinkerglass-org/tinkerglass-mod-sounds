@@ -4,24 +4,26 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import * as nodeTest from "node:test";
 import { hostC } from "../../../host/testing.ts";
 import { fileURLToPath } from "node:url";
 import { validateManifest } from "../../../host/core/src/mod/manifest.ts";
 import { tmpDir } from "../../../host/leftovers.ts";
 
-const { after, before, test } = hostC;
+const compiler = process.env.CC;
+const { after, before, test } = compiler ? nodeTest : hostC;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TMP = tmpDir("sounds-");
-const BIN = join(TMP, "patterns");
+const BIN = join(TMP, process.platform === "win32" ? "patterns.exe" : "patterns");
 before(() => {
-  execFileSync("cc", ["-O1", "-Wall", "-Wextra", "-Werror", "-std=gnu11", "-o", BIN, resolve(HERE, "patterns_driver.c"), "-lm"]);
+  execFileSync(compiler || "cc", ["-O1", "-Wall", "-Wextra", "-Werror", "-std=gnu11", "-o", BIN, resolve(HERE, "patterns_driver.c"), "-lm"]);
 });
 after(() => rmSync(TMP, { recursive: true, force: true }));
 
 /** Run commands (tab-separated fields); returns the answer lines of each. */
 function run(...cmds: string[][]): string[][] {
-  const out = execFileSync(BIN, { input: cmds.map((c) => c.join("\t")).join("\n") + "\n" }).toString();
+  const out = execFileSync(BIN, { input: cmds.map((c) => c.join("\t")).join("\n") + "\n", encoding: "utf8" }).replace(/\r\n/g, "\n");
   return out.split("--\n").slice(0, -1).map((b) => b.split("\n").filter(Boolean));
 }
 const decide = (choice: string, wav: string, count = 0, volume = 100) =>

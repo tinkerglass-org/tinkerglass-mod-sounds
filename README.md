@@ -29,3 +29,6 @@ duty of DJI's notes there (or sleeps through them for Off). Details and the opti
 [docs/architecture.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/architecture.md#sounds).
 
 Experimental until it has been checked on the goggles ([docs/safety.md](https://github.com/tinkerglass-org/tinkerglass/blob/main/docs/safety.md)).
+
+On Goggles N3 firmware `01.00.0900`, custom Move and Back sounds worked in a bench test.
+Warning tones have not yet been tested on N3.
