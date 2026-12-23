@@ -6,6 +6,10 @@
   "version": "1.3.1",
   "summary": "Choose how the goggles' button clicks sound (soft clicks, chimes, bubbles, wood or a quiet tick) and how loud the buzzer is.",
   "description": "Customize Move, Select and Back. Changes play a preview. On Goggles 3 the melody also changes the connection chime. Apply to all sounds is on by default on Goggles 3 and lets volume and Off affect warnings too. The experimental N3 build keeps connection sounds and warnings at stock volume.",
+  "images": [
+    "docs/screenshots/settings1.png",
+    "docs/screenshots/settings2.png"
+  ],
   "authors": [
     {
       "name": "Zuim"

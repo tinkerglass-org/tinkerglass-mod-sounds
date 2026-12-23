@@ -14,6 +14,8 @@ manifest.name = "Sounds (N3 alpha)";
 manifest.summary = "Experimental navigation sounds and RTTTL playback for Goggles N3 firmware 01.00.0900.";
 manifest.description = "For bench testing only. Hardware playback and warning audibility are unverified. Move, Select and Back use the selected sounds. The stock player handles alerts and connection sounds.";
 manifest.capabilities = ["plays navigation tones and optional RTTTL melodies through the buzzer"];
+// The release screenshots show Goggles 3 controls that the N3 omits.
+delete manifest.images;
 delete manifest.config.all;
 manifest.config.sound.help = "Choose Move, Select and Back sounds. Off also silences custom tunes.";
 manifest.config.volume.help = "Adjust navigation and melody volume. Original at 100% uses stock clicks.";
