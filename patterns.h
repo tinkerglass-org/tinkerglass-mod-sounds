@@ -40,7 +40,7 @@
 typedef struct {
     unsigned short hz;
     unsigned char duty;      /* percent; 0 = rest */
-    unsigned char ms;
+    unsigned short ms;
 } snd_note;
 
 typedef struct {
@@ -180,6 +180,9 @@ static inline const snd_set *snd_set_of(int c) {
 static inline int snd_decide(int c, int volume, const char *wav, unsigned count, const snd_pattern **out) {
     int kind = snd_kind_of(wav);
     if (kind < 0 || count) return SND_PASS;
+#ifdef TG_FLAT
+    if (kind == SND_DONE) return SND_PASS;
+#endif
     if (c == SND_ORIGINAL && volume == 100) return SND_PASS;
     if (c == SND_OFF) return kind == SND_DONE ? SND_PASS : SND_MUTE;
     const snd_set *s = snd_set_of(c);

@@ -11,6 +11,35 @@ jobs:
   build:
     if: github.ref_type != 'tag'
     uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@57ef715e70c4164219f8d8586d0cfdfe9a431e14
+  navigation:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: tinkerglass-org/tinkerglass
+          ref: 63d0d18d4b74dd62e8d30a77ecb0de7f078c8d91
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: mods-external/sounds
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Test Sounds on Linux for both goggles
+        run: pnpm exec node --import tsx --import ./host/leftovers.ts --test mods-external/sounds/test/*.test.ts
+      - name: Verify the N3 alpha package
+        run: |
+          node mods-external/sounds/dev/n3-alpha.mjs
+          pnpm tg dev check --dir=mods-external/sounds/out/n3-alpha --target=n3 --strict
+          pnpm tg dev pack --dir=mods-external/sounds/out/n3-alpha --platform=zv300
+          pnpm tg dev check --release=out/tinkerglass-mod-zv300.zip --target=n3 --strict
+          node mods-external/sounds/dev/check-n3.mjs out/tinkerglass-mod-zv300.zip
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
