@@ -2,7 +2,13 @@
 #include <stdbool.h>
 #include <string.h>
 
+int preview_calls;
+
 int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count) {
+    if (!strcmp(wav, "2-ButtonAndSelectBox.wav") && !count) {
+        __atomic_add_fetch(&preview_calls, 1, __ATOMIC_SEQ_CST);
+        return 48;
+    }
     if (!strcmp(wav, "4-Back.wav")) return count ? 46 : 47;
     if (!strcmp(wav, "13-Connected.wav") && !count) return 44;
     if (!strcmp(wav, "warning.wav") && !count) return 45;

@@ -25,11 +25,15 @@ static void queue_click(void) {
 static int warned, ready;
 static int mute;
 static const char *trigger, *melody;
+static const char *choice_name;
+static const char *volume_str;
 static int config(const char *mod, const char *key, char *out, int len) {
     (void)mod; (void)len;
 #ifndef TG_FLAT
     if (!strcmp(key, "all")) { strcpy(out, "0"); return 1; }
 #endif
+    if (choice_name && !strcmp(key, "sound")) { strcpy(out, choice_name); return strlen(out); }
+    if (volume_str && !strcmp(key, "volume")) { strcpy(out, volume_str); return strlen(out); }
     if (trigger && !strcmp(key, "trigger")) { strcpy(out, trigger); return strlen(out); }
     if (melody && !strcmp(key, "tune")) { strcpy(out, melody); return strlen(out); }
     if (!mute) return 0;
@@ -158,6 +162,20 @@ static void check_tune(void *lib, const tg_host *host, int (*init)(const tg_host
     assert(buzzer_play(7, "warning.wav", true, 0) == 45);
     assert(write(gate[1], "x", 1) == 1);
     assert(poll(&reader, 1, 50) == 0);
+    /* Original at 100% preview must bypass the Select tune interposer and call DJI directly. */
+    int *pcalls = dlsym(lib, "preview_calls");
+    assert(pcalls);
+    __atomic_store_n(pcalls, 0, __ATOMIC_SEQ_CST);
+    choice_name = "Original";
+    volume_str = "100";
+    trigger = "Select";
+    melody = "Click:d=16,o=5,b=150:d";
+    changed(TG_CHANGED_CONFIG);
+    for (int i = 0; i < 1000 && !__atomic_load_n(pcalls, __ATOMIC_SEQ_CST); i++) usleep(1000);
+    assert(__atomic_load_n(pcalls, __ATOMIC_SEQ_CST) == 1);
+    assert(poll(&reader, 1, 50) == 0);
+    choice_name = NULL;
+    volume_str = NULL;
     mute = 1;
     changed(TG_CHANGED_CONFIG);
     assert(buzzer_play(7, "6-EnterMenu.wav", false, 0) == 1);

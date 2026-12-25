@@ -55,6 +55,12 @@ static int g_choice = SND_ORIGINAL;
 static int g_volume = SND_VOL_DEFAULT;
 static int g_all = 1;                /* volume and Off apply to every buzzer sound */
 static buzzer_play_fn g_real_play;
+#ifdef TG_FLAT
+static int g_waiting;
+static int g_cancel_current;         /* stays set across a quick unmute until the next dequeue */
+static int g_stock_calls;            /* active forwarding calls to DJI's buzzer_play */
+static int g_late_stock_seen;        /* first late-load call was stock audio */
+#endif
 #ifndef TG_FLAT
 static gs_playback_fn g_real_note;   /* the real gs_buzzer_playback */
 #endif
@@ -67,8 +73,6 @@ static play_back_fn g_play_back;     /* BuzzerManager::playBack(int, int, int) *
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cv;
 #ifdef TG_FLAT
-static int g_waiting;
-static int g_cancel_current;         /* stays set across a quick unmute until the next dequeue */
 #endif
 static const snd_pattern *g_pending;
 static int g_pending_stock;          /* preview of Original: one stock click */
@@ -145,10 +149,36 @@ static void request(const snd_pattern *p, int stock) {
     pthread_mutex_unlock(&g_mu);
 }
 
+static int is_nav_sound(const char *wav, unsigned int count) {
+    int kind = snd_kind_of(wav);
+    if (kind < 0 || count) return 0;
+#ifdef TG_FLAT
+    if (kind == SND_DONE) return 0;
+#endif
+    return 1;
+}
+
+int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count);
+
+static buzzer_play_fn resolve_real_play(void) {
+    buzzer_play_fn real = __atomic_load_n(&g_real_play, __ATOMIC_SEQ_CST);
+    if (!real) {
+#ifdef TG_FLAT
+        real = (buzzer_play_fn)tg_sym_next("buzzer_play", (const void *)buzzer_play);
+        if (real) __atomic_store_n(&g_real_play, real, __ATOMIC_SEQ_CST);
+#else
+        real = (buzzer_play_fn)dlsym(RTLD_NEXT, "buzzer_play");
+        __atomic_store_n(&g_real_play, real, __ATOMIC_SEQ_CST);
+#endif
+    }
+    return real;
+}
+
 /* Exported: preloaded into dji_glasses' children too, where tg_mod_init never
  * ran; resolve the real function lazily. */
 __attribute__((visibility("default")))
 int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count) {
+    int nav = is_nav_sound(wav, count);
     if (__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) {
         if (!count && snd_kind_of(wav) == SND_SELECT && request_tune(TUNE_SELECT)) return 1;
         const snd_pattern *p = NULL;
@@ -159,9 +189,15 @@ int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count)
         default: cancel_playback(); break;
         }
     }
-    buzzer_play_fn real = __atomic_load_n(&g_real_play, __ATOMIC_RELAXED);
-    if (!real) {
 #ifdef TG_FLAT
+    if (!nav) {
+        __atomic_store_n(&g_cancel_current, 1, __ATOMIC_SEQ_CST);
+        __atomic_fetch_add(&g_stock_calls, 1, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&g_waiting, __ATOMIC_SEQ_CST))
+            __atomic_store_n(&g_late_stock_seen, 1, __ATOMIC_SEQ_CST);
+    }
+    buzzer_play_fn real = __atomic_load_n(&g_real_play, __ATOMIC_SEQ_CST);
+    if (!real) {
         real = (buzzer_play_fn)tg_sym_next("buzzer_play", (const void *)buzzer_play);
         if (real) {
             __atomic_store_n(&g_real_play, real, __ATOMIC_SEQ_CST);
@@ -171,12 +207,15 @@ int buzzer_play(unsigned int id, const char *wav, bool sync, unsigned int count)
                 pthread_mutex_unlock(&g_mu);
             }
         }
-#else
-        real = (buzzer_play_fn)dlsym(RTLD_NEXT, "buzzer_play");
-        __atomic_store_n(&g_real_play, real, __ATOMIC_RELAXED);
-#endif
     }
+    int ret = real ? real(id, wav, sync, count) : 0;
+    if (!nav) __atomic_fetch_sub(&g_stock_calls, 1, __ATOMIC_SEQ_CST);
+    return ret;
+#else
+    (void)nav;
+    buzzer_play_fn real = resolve_real_play();
     return real ? real(id, wav, sync, count) : 0;
+#endif
 }
 
 /* The N3 trial must never intercept individual notes of stock alerts. */
@@ -215,7 +254,8 @@ static void play(const snd_pattern *p, int custom) {
     for (int i = 0; i < p->count; i++) {
 #ifdef TG_FLAT
         /* A note already in the player must finish on its own. */
-        if (__atomic_load_n(&g_cancel_current, __ATOMIC_ACQUIRE)) return;
+        if (__atomic_load_n(&g_cancel_current, __ATOMIC_SEQ_CST) ||
+            __atomic_load_n(&g_stock_calls, __ATOMIC_SEQ_CST)) return;
 #endif
         if (custom && __atomic_load_n(&g_stop_tune, __ATOMIC_ACQUIRE)) return;
         const snd_note *n = &p->n[i];
@@ -292,7 +332,8 @@ static void *worker(void *arg) {
         g_volume = read_volume();
         load_tune();
         activate();
-        request_tune(TUNE_STARTUP);
+        if (!__atomic_load_n(&g_late_stock_seen, __ATOMIC_SEQ_CST))
+            request_tune(TUNE_STARTUP);
     }
 #endif
     for (;;) {
@@ -326,7 +367,15 @@ static void *worker(void *arg) {
         /* A failed manager disables custom playback, including work queued during lookup. */
         if (!__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) return NULL;
 #endif
-        if (stock) buzzer_play(0, PREVIEW_WAV, false, 0);   /* g_choice is Original: goes to DJI */
+        if (stock) {
+#ifdef TG_FLAT
+            if (__atomic_load_n(&g_cancel_current, __ATOMIC_SEQ_CST) ||
+                __atomic_load_n(&g_stock_calls, __ATOMIC_SEQ_CST)) continue;
+#endif
+            /* Bypass our interposer so a Select tune never replaces the stock preview. */
+            buzzer_play_fn real = resolve_real_play();
+            if (real) real(0, PREVIEW_WAV, false, 0);
+        }
     }
     return NULL;
 }
